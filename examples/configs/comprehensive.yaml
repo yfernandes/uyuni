@@ -1,0 +1,465 @@
+# Comprehensive YAMLANG Example
+# This demonstrates most features of the YAMLANG spec
+# Note: This is an anonymized example for demonstration purposes
+
+version: "0.1"
+
+general:
+  user: "Example User"
+  base_currency: "BRL"
+  start_month: "2025-09"
+  horizon_months: 48
+  locale: "en-US"
+  fx:
+    USD: 5.60
+    EUR: 6.10
+
+accounts:
+  checking:
+    label: "Main Checking Account"
+    type: "checking"
+    start_balance: 2500.0
+
+  emergency:
+    label: "Emergency Fund"
+    type: "savings"
+    start_balance: 0
+
+events:
+  MovingOutEvent:
+    label: "Moving to new apartment"
+    month: "2026-05"
+    tags: ["life-event", "housing"]
+
+income:
+  salary:
+    label: "Monthly Salary"
+    kind: "base"
+    account: "checking"
+    amount: 5000.0
+    schedule:
+      kind: "recurring"
+      frequency:
+        unit: "month"
+        every: 1
+
+expenses:
+  health:
+    label: "Health Expenses"
+
+    medicine:
+      label: "Monthly Medications"
+      medication_a:
+        cost: 170
+      medication_b:
+        cost: 40
+      medication_c:
+        cost: 50
+        quantity: 2
+      medication_d:
+        cost: 43.5
+        quantity: 2
+
+    specialist:
+      cost: 500
+      frequency: "every 6 months"
+      starts: "2026-01"
+
+  personal:
+    education:
+      cost: 160
+      ends: "2029-04"
+
+    phone_plan:
+      cost: 40
+
+    pocket_money:
+      cost: 100
+
+    fitness:
+      gym_membership:
+        cost: 120
+      supplements:
+        cost: 200
+
+  pet:
+    label: "Pet Expenses"
+    dry_food:
+      cost: 120
+      frequency: "every 3 months"
+    wet_food:
+      cost: 21.36
+      quantity: 4
+    litter:
+      cost: 61.97
+
+  household:
+    label: "Household Expenses"
+    $triggeredBy: "MovingOutEvent"
+
+    rent:
+      cost: 1500
+    electricity:
+      cost: 200
+    water:
+      cost: 80
+    internet:
+      cost: 150
+
+  groceries:
+    $triggeredBy: "MovingOutEvent"
+    cleaning_supplies:
+      cost: 20
+    basic_food:
+      cost: 400
+    snacks:
+      cost: 100
+    beverages:
+      cost: 100
+    toiletries:
+      cost: 100
+
+  leisure:
+    dining_out:
+      cost: 120
+    food_delivery:
+      cost: 160
+    social:
+      cost: 140
+    entertainment:
+      cost: 100
+
+  subscriptions:
+    ai_tools:
+      service_a:
+        cost: 20
+        currency: "USD"
+      service_b:
+        cost: 97.99
+      service_c:
+        cost: 20
+        currency: "USD"
+
+    streaming:
+      video_service_a:
+        cost: 16.9
+      music_service:
+        cost: 11.9
+      video_service_b:
+        $triggeredBy: "MovingOutEvent"
+        cost: 60
+
+    productivity:
+      note_taking_app:
+        cost: 30
+      cloud_storage:
+        cost: 9.9
+
+    vpn:
+      service_a:
+        cost: 375
+        frequency: "yearly"
+      service_b:
+        cost: 5
+        currency: "EUR"
+
+    domains:
+      personal_domain:
+        cost: 87
+
+  vehicle:
+    insurance:
+      cost: 360
+    registration:
+      cost: 70
+    tax:
+      cost: 360
+    maintenance:
+      cost: 360
+    fuel:
+      cost: 320
+    wash:
+      cost: 50
+
+purchases:
+  defaults:
+    frequency:
+      kind: "once"
+    priority:
+      mode: "absolute"
+      level: 0
+    priority_order: "asc"
+
+  tech:
+    priority:
+      level: 0
+      mode: "absolute"
+
+    work_essentials:
+      priority: 0
+
+      high_priority:
+        cpu:
+          $P: 0
+          cost: 919
+        ram_upgrade:
+          cost: 450
+        monitor:
+          $P: 1
+          cost: 760
+        office_chair:
+          cost: 998.9
+        graphics_card:
+          cost: 1300
+        smartphone:
+          cost: 2050
+        additional_ram:
+          cost: 250
+        motherboard:
+          cost: 800
+        case_and_psu:
+          cost: 200
+        ssd_storage:
+          cost: 1000
+
+      medium_priority:
+        television:
+          cost: 2400
+        family_phone:
+          cost: 1000
+        air_conditioner:
+          cost: 2800
+        network_card:
+          cost: 320
+        server_license:
+          cost: 280
+        workstation_pc:
+          cost: 14000
+
+    network:
+      ethernet_cable:
+        cost: 50
+      cable_management:
+        cost: 30
+      mesh_router:
+        cost: 450
+      network_switch:
+        cost: 100
+
+    personal_tech:
+      smartwatch:
+        cost: 2000
+      tablet:
+        cost: 11500
+      flagship_phone:
+        cost: 7300
+      high_end_pc:
+        cost: 19000
+      monitors_dual:
+        cost: 6900
+      large_tv:
+        cost: 6500
+      gaming_console:
+        cost: 3500
+      soundbar:
+        cost: 1700
+
+  home_office:
+    appliances:
+      blender:
+        cost: 180
+      electric_kettle:
+        cost: 55
+      mini_fridge:
+        cost: 1140
+
+  clothing:
+    shorts_set:
+      cost: 65.9
+    workout_shorts:
+      cost: 77.3
+    tshirt_set:
+      cost: 110.32
+    underwear_set:
+      cost: 110
+      frequency: "every year"
+    socks_set:
+      cost: 55
+      frequency: "every year"
+
+  transportation:
+    drivers_license:
+      cost: 3000
+    motorcycle:
+      cost: 8000
+    helmet:
+      cost: 800
+    registration_fees:
+      cost: 222
+    license_plate:
+      cost: 240
+    riding_jacket:
+      cost: 1000
+    gloves:
+      cost: 180
+
+  new_home:
+    $triggeredBy: "MovingOutEvent"
+
+    bedroom:
+      bed_frame:
+        cost: 527.12
+      mattress:
+        cost: 1499
+      wardrobe:
+        cost: 660
+      headboard:
+        cost: 360
+      nightstand:
+        cost: 179.9
+
+    living_dining:
+      sofa:
+        cost: 478
+      tv_stand:
+        cost: 342
+      side_table:
+        cost: 111
+      dining_set:
+        cost: 1300
+      curtains:
+        cost: 311
+
+    large_appliances:
+      refrigerator:
+        cost: 1000
+      microwave:
+        cost: 699.9
+      washing_machine:
+        cost: 1550
+      dryer:
+        cost: 450
+      dishwasher:
+        cost: 1670
+      portable_cooktop:
+        cost: 600
+      shower_heater:
+        cost: 499.9
+      ac_installation:
+        cost: 900
+
+    small_appliances:
+      air_fryer:
+        cost: 730
+      blender:
+        cost: 236.55
+      food_processor:
+        cost: 314.27
+      hand_mixer:
+        cost: 152
+      sandwich_maker:
+        cost: 146
+      toaster:
+        cost: 149
+      electric_kettle:
+        cost: 160
+
+    kitchen_utensils:
+      pot_set:
+        cost: 360
+      pan_set:
+        cost: 47.9
+      pitcher_set:
+        cost: 54.9
+      large_pitcher:
+        cost: 56.9
+      bowl_set:
+        cost: 68.64
+      container_set:
+        cost: 109.72
+      mug_set:
+        cost: 129.89
+      glass_set:
+        cost: 53.06
+      plate_set:
+        cost: 54.9
+      bakeware_set:
+        cost: 146.81
+      soap_dispenser:
+        cost: 26.94
+      trash_can:
+        cost: 36.9
+      kitchen_tongs:
+        cost: 67.81
+      spatula_set:
+        cost: 28.82
+      utensil_set:
+        cost: 59.4
+      kitchen_scale:
+        cost: 200
+
+    storage:
+      drawer_organizers:
+        cost: 45
+      shoe_rack:
+        cost: 80
+      storage_boxes:
+        cost: 78.9
+      vacuum_bags:
+        cost: 78.77
+
+    pet_setup:
+      cat_screens:
+        cost: 600
+      litter_scoop:
+        cost: 15
+      scratching_post:
+        cost: 120
+      food_bowls:
+        cost: 50
+
+    moving_costs:
+      moving_service:
+        cost: 150
+      ac_transfer:
+        cost: 900
+
+  coffee_gear:
+    automatic_machine:
+      cost: 2785
+    semi_automatic:
+      cost: 5025
+
+debts:
+  family_loan:
+    label: "Family Loan"
+    principal: 25000
+    account: "checking"
+    repayment:
+      schedule:
+        kind: "recurring"
+        frequency:
+          unit: "month"
+          every: 1
+        start_month: "2026-01"
+      amount:
+        mode: "fixed"
+        value: 500
+
+  credit_card:
+    label: "Credit Card Debt"
+    principal: 10000
+    account: "checking"
+    interest:
+      rate: 0.15
+      period: "year"
+    repayment:
+      schedule:
+        kind: "recurring"
+        frequency:
+          unit: "month"
+          every: 1
+        start_month: "2026-01"
+      amount:
+        mode: "fixed"
+        value: 400

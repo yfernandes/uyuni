@@ -1,0 +1,28 @@
+# English (United States) message catalog
+
+balance.summary: "Balance Summary"
+purchase.plan: "Purchase Plan"
+monthly.projection: "Monthly Projection"
+total.income: "Total Income"
+total.expenses: "Total Expenses"
+total.debts: "Total Debts"
+net.cashflow: "Net Cashflow"
+final.balance: "Final Balance"
+
+# Purchase messages
+purchases.affordable: "Affordable Purchases"
+purchases.unaffordable: "Unaffordable Purchases"
+purchases.scheduled.at: "Scheduled for month %d"
+purchases.cannot.afford: "Cannot afford within projection"
+
+# Account types
+account.type.checking: "Checking"
+account.type.savings: "Savings"
+account.type.investment: "Investment"
+account.type.cash: "Cash"
+account.type.credit: "Credit"
+
+# Errors
+error.config.invalid: "Invalid configuration"
+error.config.not.found: "Configuration file not found"
+error.validation.failed: "Validation failed"

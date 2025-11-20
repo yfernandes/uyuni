@@ -1,0 +1,53 @@
+# Go binaries
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+bin/
+dist/
+
+# Go test files
+*.test
+*.out
+coverage.txt
+coverage.html
+
+# Go workspace
+go.work
+go.work.sum
+
+# Vendor
+vendor/
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+
+# Local configs and secrets
+*.local.yaml
+.env
+.env.local
+.env.*.local
+
+# Debug
+__debug_bin
+
+# Old TypeScript/Node artifacts (keeping for reference during transition)
+node_modules/
+*.tsbuildinfo
+.cache
+.eslintcache
+out/
+*.tgz
+logs/
+*.log
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+coverage/
+*.lcov

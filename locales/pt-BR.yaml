@@ -1,0 +1,28 @@
+# Português (Brasil) message catalog
+
+balance.summary: "Resumo de Saldos"
+purchase.plan: "Plano de Compras"
+monthly.projection: "Projeção Mensal"
+total.income: "Receita Total"
+total.expenses: "Despesas Totais"
+total.debts: "Dívidas Totais"
+net.cashflow: "Fluxo de Caixa Líquido"
+final.balance: "Saldo Final"
+
+# Purchase messages
+purchases.affordable: "Compras Possíveis"
+purchases.unaffordable: "Compras Impossíveis"
+purchases.scheduled.at: "Agendada para o mês %d"
+purchases.cannot.afford: "Não é possível pagar dentro da projeção"
+
+# Account types
+account.type.checking: "Corrente"
+account.type.savings: "Poupança"
+account.type.investment: "Investimento"
+account.type.cash: "Dinheiro"
+account.type.credit: "Crédito"
+
+# Errors
+error.config.invalid: "Configuração inválida"
+error.config.not.found: "Arquivo de configuração não encontrado"
+error.validation.failed: "Validação falhou"

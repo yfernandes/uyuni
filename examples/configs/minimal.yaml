@@ -1,0 +1,57 @@
+version: "0.1"
+
+general:
+  user: "Example User"
+  base_currency: "BRL"
+  start_month: "2025-01"
+  horizon_months: 12
+  locale: "en-US"
+
+accounts:
+  checking:
+    label: "Main Checking Account"
+    type: "checking"
+    start_balance: 1000.0
+
+income:
+  salary:
+    label: "Monthly Salary"
+    kind: "base"
+    account: "checking"
+    amount: 5000.0
+    schedule:
+      kind: "recurring"
+      frequency:
+        unit: "month"
+        every: 1
+
+expenses:
+  rent:
+    label: "Rent"
+    cost: 1500.0
+    schedule:
+      kind: "recurring"
+      frequency:
+        unit: "month"
+        every: 1
+
+  groceries:
+    label: "Groceries"
+    cost: 800.0
+
+purchases:
+  defaults:
+    frequency:
+      kind: "once"
+    priority:
+      mode: "absolute"
+      level: 0
+    priority_order: "asc"
+
+  laptop:
+    cost: 2000.0
+    priority: 0
+
+  phone:
+    cost: 1000.0
+    priority: 1
