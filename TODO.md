@@ -15,6 +15,7 @@ This file tracks implementation progress. Check off items as you complete them!
     - [ ] Validate currency codes (ISO 4217)
     - [ ] Check reference validity (account IDs, event IDs)
     - [ ] Detect circular dependencies
+    - [ ] Validate plugin command paths
   - [ ] Add comprehensive error messages
   - [ ] Write tests
 
@@ -24,6 +25,9 @@ This file tracks implementation progress. Check off items as you complete them!
   - [ ] Test priority parsing (both forms)
   - [ ] Test expense tree structure
   - [ ] Test purchase tree structure
+  - [ ] Test payment method parsing
+    - [ ] Cash payment
+    - [ ] Installment payment
 
 ### Domain Layer
 
@@ -35,6 +39,9 @@ This file tracks implementation progress. Check off items as you complete them!
     - [ ] Compile events
     - [ ] Flatten and compile cashflows
     - [ ] Flatten and compile purchases
+      - [ ] Generate cashflows from purchase payment specs
+      - [ ] Support cash payment method
+      - [ ] Support installments (no interest for MVP)
     - [ ] Compile investment policy
     - [ ] Resolve all references
   - [ ] Implement `flattenExpenses()` - Tree → flat list
@@ -49,6 +56,7 @@ This file tracks implementation progress. Check off items as you complete them!
     - [ ] Compute effective priorities
     - [ ] Validate priority consistency
   - [ ] Implement `resolveEventMonth()` - Event ID → time.Time
+  - [ ] Implement `compilePurchasePayments()` - Convert payment specs to cashflows
   - [ ] Write tests
     - [ ] Test date parsing
     - [ ] Test expense flattening with nested categories
@@ -57,6 +65,9 @@ This file tracks implementation progress. Check off items as you complete them!
       - [ ] Relative priorities
       - [ ] Priority inheritance
     - [ ] Test reference resolution
+    - [ ] Test purchase cashflow generation
+      - [ ] Cash payments
+      - [ ] Installment payments
 
 ### Engine Layer
 
@@ -129,6 +140,10 @@ This file tracks implementation progress. Check off items as you complete them!
   - [ ] Implement command structure (e.g., using cobra or manual)
     - [ ] `run <config>` - Run projection
     - [ ] `validate <config>` - Validate config
+    - [ ] `compare <config> <transactions>` - Compare actual vs projected
+    - [ ] `tx add` - Add transaction manually
+    - [ ] `tx import` - Import transactions from CSV
+    - [ ] `tx summary` - Show transaction summary
     - [ ] `version` - Show version
     - [ ] `help` - Show help
   - [ ] Implement output formatting
@@ -136,6 +151,7 @@ This file tracks implementation progress. Check off items as you complete them!
     - [ ] Monthly breakdown
     - [ ] Purchase schedule
     - [ ] Account balances
+    - [ ] Variance report (actual vs projected)
   - [ ] Add flags
     - [ ] `--locale` - Override locale
     - [ ] `--output` - Output format (text, json, yaml)
@@ -143,6 +159,25 @@ This file tracks implementation progress. Check off items as you complete them!
   - [ ] Error handling and user-friendly messages
 
 ## Phase 2: Supporting Features
+
+### Transactions
+
+- [ ] `internal/transactions/loader.go`
+  - [ ] Implement `Load()` - Load transaction YAML
+  - [ ] Implement `Validate()` - Validate transaction references
+  - [ ] Implement `Migrate()` - Apply schema migrations
+  - [ ] Write tests
+
+- [ ] Transaction domain model (`internal/transactions/model.go`)
+  - [ ] Define `Transaction` struct
+  - [ ] Define `TransactionLink` struct
+  - [ ] Define transaction types enum
+  - [ ] Validation logic
+
+- [ ] Transaction reconciliation
+  - [ ] Compare actual vs projected cashflows
+  - [ ] Generate variance reports
+  - [ ] Support migration tracking (schema changes over time)
 
 ### i18n
 
@@ -305,6 +340,43 @@ This file tracks implementation progress. Check off items as you complete them!
   - [ ] Compare side-by-side
   - [ ] "What if" analysis
 
+## Phase 4: Advanced Features
+
+### TUI
+
+- [ ] `cmd/yamlang-tui/main.go`
+  - [ ] Set up Bubble Tea
+  - [ ] Implement views
+    - [ ] Monthly timeline view
+    - [ ] Purchase list view
+    - [ ] Account balance view
+    - [ ] Summary view
+  - [ ] Implement navigation
+  - [ ] Add keyboard shortcuts
+  - [ ] Add help screen
+
+### Spec Extensions
+
+- [ ] Implement forced investments fully
+  - [ ] Goal calculation
+  - [ ] Trigger conditions
+  - [ ] Target account transfers
+
+- [ ] Implement derived income
+  - [ ] Sum formulas
+  - [ ] Percent_of formulas
+  - [ ] Validation
+
+- [ ] Implement debt interest
+  - [ ] Simple interest
+  - [ ] Compound interest
+  - [ ] Amortization schedules
+
+- [ ] Add scenario comparison
+  - [ ] Load multiple configs
+  - [ ] Compare side-by-side
+  - [ ] "What if" analysis
+
 ### Ecosystem
 
 - [ ] Web UI (optional)
@@ -322,6 +394,62 @@ This file tracks implementation progress. Check off items as you complete them!
   - [ ] Template configs
   - [ ] User showcase
 
+## Phase 5: Future Spec Enhancements
+
+### Payment Methods (from SPEC_REFINEMENTS)
+
+- [ ] Implement advanced payment methods
+  - [ ] Financing with PRICE table (constant payment, decreasing principal)
+  - [ ] Financing with SAC table (decreasing payment, constant principal)
+  - [ ] Custom amortization schedules
+  - [ ] Interest calculation (simple, compound, amortized)
+  - [ ] Down payment support with interest
+
+### Schedule Extensions (from SPEC_REFINEMENTS)
+
+- [ ] Implement day-based frequency
+  - [ ] "every N days" schedules
+  - [ ] Day-level simulation tracking (if MVP decides to include)
+
+- [ ] Implement explicit schedule patterns
+  - [ ] Explicit month lists (quarterly bills on Jan, Apr, Jul, Oct)
+  - [ ] Explicit date lists
+  - [ ] Pattern shortcuts (monthly, quarterly, semiannually, annually)
+
+- [ ] Implement week-based frequency
+  - [ ] "every N weeks" schedules
+
+### Variable Amount Tracking (from SPEC_REFINEMENTS)
+
+- [ ] Transaction-based tracking
+  - [ ] Import actual transactions
+  - [ ] Auto-categorize based on patterns
+  - [ ] Track historical averages
+  - [ ] Variance analysis (actual vs estimate)
+  - [ ] Budget vs actual reporting
+
+- [ ] Multi-currency purchases
+  - [ ] Purchases in different currency than account
+  - [ ] FX conversion at purchase time
+
+- [ ] Conditional purchases
+  - [ ] Purchase only if condition is met
+  - [ ] Budget-dependent purchases
+
+### Ecosystem Enhancements
+
+- [ ] Bank API integration
+  - [ ] OFX/OFXHOME support
+  - [ ] Open Banking APIs
+  - [ ] Real-time reconciliation
+
+- [ ] Machine learning
+  - [ ] Expense prediction
+  - [ ] Anomaly detection
+  - [ ] Categorization assistance
+
+- [ ] Mobile app
+
 ## Notes
 
 - Tackle Phase 1 first - core functionality is essential
@@ -333,4 +461,4 @@ Start with the config loader - everything else depends on it!
 
 ---
 
-Last updated: 2025-11-19
+Last updated: 2025-11-20
