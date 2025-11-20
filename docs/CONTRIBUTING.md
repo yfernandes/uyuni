@@ -41,6 +41,7 @@ YAMLANG is primarily a **learning project** for Go, but we welcome:
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture documentation.
 
+
 ## Coding Guidelines
 
 ### Go Style
