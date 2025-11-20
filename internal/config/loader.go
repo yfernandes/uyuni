@@ -3,14 +3,17 @@ package config
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
+	"regexp"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
 // Loader handles reading and parsing YAML configuration files
 type Loader struct {
-	// TODO: Add validation options, strict mode, etc.
+	// validation options could be added here for future extensibility
 }
 
 // NewLoader creates a new configuration loader
@@ -20,32 +23,664 @@ func NewLoader() *Loader {
 
 // Load reads a YAML file and unmarshals it into a Config struct
 func (l *Loader) Load(ctx context.Context, path string) (*Config, error) {
-	// TODO: Implement YAML loading
-	// 1. Read file
-	// 2. Unmarshal YAML
-	// 3. Validate against schema
-	// 4. Return Config or error
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open config file: %w", err)
+	}
+	defer file.Close()
 
-	return nil, fmt.Errorf("not implemented")
+	return l.LoadFromReader(ctx, file)
 }
 
 // LoadFromReader loads configuration from an io.Reader
 func (l *Loader) LoadFromReader(ctx context.Context, reader interface{}) (*Config, error) {
-	// TODO: Implement loading from reader
-	return nil, fmt.Errorf("not implemented")
+	r, ok := reader.(io.Reader)
+	if !ok {
+		return nil, fmt.Errorf("reader must implement io.Reader")
+	}
+
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read config: %w", err)
+	}
+
+	var cfg Config
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("failed to parse YAML: %w", err)
+	}
+
+	if err := l.Validate(&cfg); err != nil {
+		return nil, fmt.Errorf("config validation failed: %w", err)
+	}
+
+	return &cfg, nil
 }
 
 // Validate checks if a Config is valid according to the spec
 func (l *Loader) Validate(cfg *Config) error {
-	// TODO: Implement validation logic
-	// - Check required fields
-	// - Validate date formats (YYYY-MM)
-	// - Validate currency codes
-	// - Check references (account IDs, event IDs, etc.)
-	// - Ensure no circular dependencies
-	return fmt.Errorf("not implemented")
+	// Check required version
+	if cfg.Version == "" {
+		return fmt.Errorf("version field is required")
+	}
+
+	// Check general section
+	if err := l.validateGeneral(cfg); err != nil {
+		return err
+	}
+
+	// Check accounts
+	if len(cfg.Accounts) == 0 {
+		return fmt.Errorf("at least one account is required")
+	}
+	if err := l.validateAccounts(cfg); err != nil {
+		return err
+	}
+
+	// Check income
+	if len(cfg.Income) == 0 {
+		return fmt.Errorf("at least one income source is required")
+	}
+	if err := l.validateIncome(cfg); err != nil {
+		return err
+	}
+
+	// Check expenses
+	if len(cfg.Expenses) == 0 {
+		return fmt.Errorf("at least one expense is required")
+	}
+	if err := l.validateExpenses(cfg); err != nil {
+		return err
+	}
+
+	// Check events if present
+	if err := l.validateEvents(cfg); err != nil {
+		return err
+	}
+
+	// Check purchases if present
+	if err := l.validatePurchases(cfg); err != nil {
+		return err
+	}
+
+	// Check debts if present
+	if err := l.validateDebts(cfg); err != nil {
+		return err
+	}
+
+	// Check forced investments if present
+	if cfg.ForcedInvestments != nil {
+		if err := l.validateForcedInvestments(cfg); err != nil {
+			return err
+		}
+	}
+
+	// Check plugins if present
+	if err := l.validatePlugins(cfg); err != nil {
+		return err
+	}
+
+	// Check references
+	if err := l.validateReferences(cfg); err != nil {
+		return err
+	}
+
+	return nil
 }
 
-// placeholder to avoid unused import error during scaffolding
-var _ = os.ErrNotExist
-var _ = yaml.Marshal
+func (l *Loader) validateGeneral(cfg *Config) error {
+	if cfg.General.User == "" {
+		return fmt.Errorf("general.user is required")
+	}
+
+	if cfg.General.BaseCurrency == "" {
+		return fmt.Errorf("general.base_currency is required")
+	}
+
+	if !isValidCurrencyCode(cfg.General.BaseCurrency) {
+		return fmt.Errorf("general.base_currency '%s' is not a valid ISO 4217 code", cfg.General.BaseCurrency)
+	}
+
+	if cfg.General.StartMonth == "" {
+		return fmt.Errorf("general.start_month is required")
+	}
+
+	if !isValidYYYYMM(cfg.General.StartMonth) {
+		return fmt.Errorf("general.start_month '%s' must be in YYYY-MM format", cfg.General.StartMonth)
+	}
+
+	if cfg.General.HorizonMonths <= 0 {
+		return fmt.Errorf("general.horizon_months must be greater than 0")
+	}
+
+	if cfg.General.Locale != "" && !isValidLocale(cfg.General.Locale) {
+		return fmt.Errorf("general.locale '%s' is not a valid BCP47 locale", cfg.General.Locale)
+	}
+
+	// Validate FX rates
+	for currency, rate := range cfg.General.FX {
+		if !isValidCurrencyCode(currency) {
+			return fmt.Errorf("general.fx: '%s' is not a valid ISO 4217 code", currency)
+		}
+		if rate <= 0 {
+			return fmt.Errorf("general.fx: rate for '%s' must be positive", currency)
+		}
+	}
+
+	return nil
+}
+
+func (l *Loader) validateAccounts(cfg *Config) error {
+	for id, account := range cfg.Accounts {
+		if account.Label == "" {
+			return fmt.Errorf("account '%s': label is required", id)
+		}
+
+		if account.Type == "" {
+			return fmt.Errorf("account '%s': type is required", id)
+		}
+
+		validTypes := map[string]bool{"checking": true, "savings": true, "investment": true, "cash": true, "credit": true}
+		if !validTypes[account.Type] {
+			return fmt.Errorf("account '%s': type '%s' is invalid (must be one of: checking, savings, investment, cash, credit)", id, account.Type)
+		}
+
+		if account.Currency != "" && !isValidCurrencyCode(account.Currency) {
+			return fmt.Errorf("account '%s': currency '%s' is not a valid ISO 4217 code", id, account.Currency)
+		}
+	}
+	return nil
+}
+
+func (l *Loader) validateIncome(cfg *Config) error {
+	for id, income := range cfg.Income {
+		if income.Label == "" {
+			return fmt.Errorf("income '%s': label is required", id)
+		}
+
+		if income.Kind == "" {
+			return fmt.Errorf("income '%s': kind is required", id)
+		}
+
+		if income.Kind != "base" && income.Kind != "derived" {
+			return fmt.Errorf("income '%s': kind '%s' is invalid (must be 'base' or 'derived')", id, income.Kind)
+		}
+
+		if income.Kind == "base" {
+			if income.Account == "" {
+				return fmt.Errorf("income '%s': account is required for base income", id)
+			}
+			if income.Amount <= 0 {
+				return fmt.Errorf("income '%s': amount must be positive", id)
+			}
+		}
+
+		if income.Currency != "" && !isValidCurrencyCode(income.Currency) {
+			return fmt.Errorf("income '%s': currency '%s' is not a valid ISO 4217 code", id, income.Currency)
+		}
+
+		if income.Schedule != nil {
+			if err := l.validateSchedule("income."+id, income.Schedule); err != nil {
+				return err
+			}
+		}
+
+		if income.Formula != nil {
+			if income.Kind != "derived" {
+				return fmt.Errorf("income '%s': formula is only valid for derived income", id)
+			}
+		}
+	}
+	return nil
+}
+
+func (l *Loader) validateExpenses(cfg *Config) error {
+	for id, node := range cfg.Expenses {
+		if err := l.validateExpenseNode("expenses."+id, &node); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (l *Loader) validateExpenseNode(path string, node *ExpenseNode) error {
+	// Check if this is a leaf (expense item) or branch (category)
+	hasChildren := len(node.Children) > 0
+	hasCost := node.Cost != 0
+
+	if !hasChildren && !hasCost {
+		return fmt.Errorf("%s: must have either children (category) or cost (item)", path)
+	}
+
+	if hasCost {
+		if node.Cost <= 0 {
+			return fmt.Errorf("%s: cost must be positive", path)
+		}
+		if node.Currency != "" && !isValidCurrencyCode(node.Currency) {
+			return fmt.Errorf("%s: currency '%s' is not valid", path, node.Currency)
+		}
+		if node.Schedule != nil {
+			if err := l.validateSchedule(path, node.Schedule); err != nil {
+				return err
+			}
+		}
+	}
+
+	// Validate children recursively
+	for childID, child := range node.Children {
+		if err := l.validateExpenseNode(path+"."+childID, &child); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (l *Loader) validateEvents(cfg *Config) error {
+	for id, event := range cfg.Events {
+		if event.Label == "" {
+			return fmt.Errorf("event '%s': label is required", id)
+		}
+
+		if event.Month == "" {
+			return fmt.Errorf("event '%s': month is required", id)
+		}
+
+		if !isValidYYYYMM(event.Month) {
+			return fmt.Errorf("event '%s': month '%s' must be in YYYY-MM format", id, event.Month)
+		}
+	}
+	return nil
+}
+
+func (l *Loader) validatePurchases(cfg *Config) error {
+	// Validate defaults
+	if err := l.validateSchedule("purchases.defaults.frequency", &cfg.Purchases.Defaults.Frequency); err != nil {
+		return err
+	}
+
+	if cfg.Purchases.Defaults.PriorityOrder != "asc" && cfg.Purchases.Defaults.PriorityOrder != "desc" {
+		return fmt.Errorf("purchases.defaults.priority_order must be 'asc' or 'desc'")
+	}
+
+	// Validate purchase items
+	for id, node := range cfg.Purchases.Items {
+		if err := l.validatePurchaseNode("purchases."+id, &node); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (l *Loader) validatePurchaseNode(path string, node *PurchaseNode) error {
+	// Check if this is a leaf or branch
+	hasChildren := len(node.Children) > 0
+	hasCost := node.Cost != 0
+
+	if !hasChildren && !hasCost {
+		return fmt.Errorf("%s: must have either children (category) or cost (item)", path)
+	}
+
+	if hasCost {
+		if node.Cost <= 0 {
+			return fmt.Errorf("%s: cost must be positive", path)
+		}
+		if node.Currency != "" && !isValidCurrencyCode(node.Currency) {
+			return fmt.Errorf("%s: currency '%s' is not valid", path, node.Currency)
+		}
+		if node.Schedule != nil {
+			if err := l.validateSchedule(path, node.Schedule); err != nil {
+				return err
+			}
+		}
+	}
+
+	// Validate children recursively
+	for childID, child := range node.Children {
+		if err := l.validatePurchaseNode(path+"."+childID, &child); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (l *Loader) validateDebts(cfg *Config) error {
+	for id, debt := range cfg.Debts {
+		if debt.Label == "" {
+			return fmt.Errorf("debt '%s': label is required", id)
+		}
+
+		if debt.Principal <= 0 {
+			return fmt.Errorf("debt '%s': principal must be positive", id)
+		}
+
+		if debt.Currency != "" && !isValidCurrencyCode(debt.Currency) {
+			return fmt.Errorf("debt '%s': currency is not valid", id)
+		}
+
+		if debt.Account == "" {
+			return fmt.Errorf("debt '%s': account is required", id)
+		}
+
+		if debt.Interest != nil {
+			if debt.Interest.Rate < 0 {
+				return fmt.Errorf("debt '%s': interest rate cannot be negative", id)
+			}
+			if debt.Interest.Period != "year" && debt.Interest.Period != "month" {
+				return fmt.Errorf("debt '%s': interest period must be 'year' or 'month'", id)
+			}
+		}
+
+		if err := l.validateSchedule("debt."+id+".repayment", &debt.Repayment.Schedule); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (l *Loader) validateForcedInvestments(cfg *Config) error {
+	if err := l.validateFrequency("forced_investments.frequency", &cfg.ForcedInvestments.Frequency); err != nil {
+		return err
+	}
+
+	if cfg.ForcedInvestments.Amount.Mode == "" {
+		return fmt.Errorf("forced_investments.amount.mode is required")
+	}
+
+	if cfg.ForcedInvestments.Amount.Mode != "percent_of" && cfg.ForcedInvestments.Amount.Mode != "fixed" {
+		return fmt.Errorf("forced_investments.amount.mode must be 'percent_of' or 'fixed'")
+	}
+
+	if cfg.ForcedInvestments.Amount.Value <= 0 {
+		return fmt.Errorf("forced_investments.amount.value must be positive")
+	}
+
+	return nil
+}
+
+func (l *Loader) validatePlugins(cfg *Config) error {
+	for i, plugin := range cfg.Plugins {
+		if plugin.ID == "" {
+			return fmt.Errorf("plugin %d: id is required", i)
+		}
+
+		if plugin.Command == "" {
+			return fmt.Errorf("plugin %s: command is required", plugin.ID)
+		}
+
+		// Validate that command path exists and is executable
+		info, err := os.Stat(plugin.Command)
+		if err != nil {
+			return fmt.Errorf("plugin %s: command path '%s' cannot be accessed: %w", plugin.ID, plugin.Command, err)
+		}
+
+		if info.IsDir() {
+			return fmt.Errorf("plugin %s: command path '%s' is a directory, not an executable", plugin.ID, plugin.Command)
+		}
+
+		if len(plugin.Capabilities) == 0 {
+			return fmt.Errorf("plugin %s: at least one capability is required", plugin.ID)
+		}
+
+		validCapabilities := map[string]bool{"fx_rates": true, "i18n": true, "storage": true}
+		for _, cap := range plugin.Capabilities {
+			if !validCapabilities[cap] {
+				return fmt.Errorf("plugin %s: capability '%s' is unknown", plugin.ID, cap)
+			}
+		}
+	}
+	return nil
+}
+
+func (l *Loader) validateSchedule(path string, schedule *Schedule) error {
+	if schedule.Kind == "" {
+		return fmt.Errorf("%s.kind is required", path)
+	}
+
+	if schedule.Kind != "recurring" && schedule.Kind != "once" && schedule.Kind != "parcelado" {
+		return fmt.Errorf("%s.kind '%s' is invalid (must be 'recurring', 'once', or 'parcelado')", path, schedule.Kind)
+	}
+
+	if schedule.Kind == "recurring" && schedule.Frequency == nil {
+		return fmt.Errorf("%s: frequency is required for recurring schedules", path)
+	}
+
+	if schedule.Frequency != nil {
+		if err := l.validateFrequency(path, schedule.Frequency); err != nil {
+			return err
+		}
+	}
+
+	if schedule.StartMonth != "" && !isValidYYYYMM(schedule.StartMonth) {
+		return fmt.Errorf("%s.start_month '%s' must be in YYYY-MM format", path, schedule.StartMonth)
+	}
+
+	if schedule.EndMonth != "" && !isValidYYYYMM(schedule.EndMonth) {
+		return fmt.Errorf("%s.end_month '%s' must be in YYYY-MM format", path, schedule.EndMonth)
+	}
+
+	if schedule.Count < 0 {
+		return fmt.Errorf("%s.count cannot be negative", path)
+	}
+
+	if schedule.TriggeredBy != nil {
+		if schedule.TriggeredBy.Event == "" {
+			return fmt.Errorf("%s.triggered_by.event is required", path)
+		}
+	}
+
+	return nil
+}
+
+func (l *Loader) validateFrequency(path string, freq *Frequency) error {
+	if freq.Unit == "" {
+		return fmt.Errorf("%s.unit is required", path)
+	}
+
+	if freq.Unit != "month" && freq.Unit != "year" {
+		return fmt.Errorf("%s.unit '%s' is invalid (must be 'month' or 'year')", path, freq.Unit)
+	}
+
+	if freq.Every <= 0 {
+		return fmt.Errorf("%s.every must be positive", path)
+	}
+
+	return nil
+}
+
+func (l *Loader) validateReferences(cfg *Config) error {
+	accountIDs := make(map[string]bool)
+	eventIDs := make(map[string]bool)
+	incomeIDs := make(map[string]bool)
+
+	// Collect all valid IDs
+	for id := range cfg.Accounts {
+		accountIDs[id] = true
+	}
+	for id := range cfg.Events {
+		eventIDs[id] = true
+	}
+	for id := range cfg.Income {
+		incomeIDs[id] = true
+	}
+
+	// Check income references
+	for id, income := range cfg.Income {
+		if income.Account != "" && !accountIDs[income.Account] {
+			return fmt.Errorf("income '%s': references unknown account '%s'", id, income.Account)
+		}
+	}
+
+	// Check expense references
+	for _, expenses := range cfg.Expenses {
+		if err := l.validateExpenseReferences(&expenses, accountIDs, eventIDs); err != nil {
+			return err
+		}
+	}
+
+	// Check purchase references
+	for _, purchases := range cfg.Purchases.Items {
+		if err := l.validatePurchaseReferences(&purchases, accountIDs, eventIDs); err != nil {
+			return err
+		}
+	}
+
+	// Check debt references
+	for id, debt := range cfg.Debts {
+		if !accountIDs[debt.Account] {
+			return fmt.Errorf("debt '%s': references unknown account '%s'", id, debt.Account)
+		}
+	}
+
+	// Check event trigger references in schedules
+	if err := l.validateEventTriggers(cfg, eventIDs); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (l *Loader) validateExpenseReferences(node *ExpenseNode, accountIDs, eventIDs map[string]bool) error {
+	if node.Account != "" && !accountIDs[node.Account] {
+		return fmt.Errorf("expense: references unknown account '%s'", node.Account)
+	}
+
+	if node.TriggeredBy != "" && !eventIDs[node.TriggeredBy] {
+		return fmt.Errorf("expense: $triggeredBy references unknown event '%s'", node.TriggeredBy)
+	}
+
+	for _, child := range node.Children {
+		if err := l.validateExpenseReferences(&child, accountIDs, eventIDs); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (l *Loader) validatePurchaseReferences(node *PurchaseNode, accountIDs, eventIDs map[string]bool) error {
+	if node.Account != "" && !accountIDs[node.Account] {
+		return fmt.Errorf("purchase: references unknown account '%s'", node.Account)
+	}
+
+	if node.TriggeredBy != "" && !eventIDs[node.TriggeredBy] {
+		return fmt.Errorf("purchase: $triggeredBy references unknown event '%s'", node.TriggeredBy)
+	}
+
+	for _, child := range node.Children {
+		if err := l.validatePurchaseReferences(&child, accountIDs, eventIDs); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (l *Loader) validateEventTriggers(cfg *Config, eventIDs map[string]bool) error {
+	// Check income schedule triggers
+	for id, income := range cfg.Income {
+		if income.Schedule != nil && income.Schedule.TriggeredBy != nil {
+			if !eventIDs[income.Schedule.TriggeredBy.Event] {
+				return fmt.Errorf("income '%s': triggered_by references unknown event '%s'", id, income.Schedule.TriggeredBy.Event)
+			}
+		}
+	}
+
+	// Check expense triggers
+	for id, expenses := range cfg.Expenses {
+		if err := l.validateExpenseTriggers(&expenses, eventIDs, "expenses."+id); err != nil {
+			return err
+		}
+	}
+
+	// Check purchase triggers
+	for id, purchases := range cfg.Purchases.Items {
+		if err := l.validatePurchaseTriggers(&purchases, eventIDs, "purchases."+id); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (l *Loader) validateExpenseTriggers(node *ExpenseNode, eventIDs map[string]bool, path string) error {
+	if node.Schedule != nil && node.Schedule.TriggeredBy != nil {
+		if !eventIDs[node.Schedule.TriggeredBy.Event] {
+			return fmt.Errorf("%s: triggered_by references unknown event '%s'", path, node.Schedule.TriggeredBy.Event)
+		}
+	}
+
+	for childID, child := range node.Children {
+		if err := l.validateExpenseTriggers(&child, eventIDs, path+"."+childID); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (l *Loader) validatePurchaseTriggers(node *PurchaseNode, eventIDs map[string]bool, path string) error {
+	if node.Schedule != nil && node.Schedule.TriggeredBy != nil {
+		if !eventIDs[node.Schedule.TriggeredBy.Event] {
+			return fmt.Errorf("%s: triggered_by references unknown event '%s'", path, node.Schedule.TriggeredBy.Event)
+		}
+	}
+
+	for childID, child := range node.Children {
+		if err := l.validatePurchaseTriggers(&child, eventIDs, path+"."+childID); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Helper functions
+
+// isValidYYYYMM checks if a string is in YYYY-MM format
+func isValidYYYYMM(s string) bool {
+	pattern := `^\d{4}-\d{2}$`
+	re := regexp.MustCompile(pattern)
+	return re.MatchString(s)
+}
+
+// isValidCurrencyCode checks if a string is a valid ISO 4217 currency code
+func isValidCurrencyCode(code string) bool {
+	// ISO 4217 codes are 3 uppercase letters
+	if len(code) != 3 {
+		return false
+	}
+	for _, c := range code {
+		if c < 'A' || c > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// isValidLocale checks if a string is a valid BCP47 locale code (simplified)
+func isValidLocale(locale string) bool {
+	// Simple validation: language-region format (e.g., "en-US", "pt-BR")
+	parts := strings.Split(locale, "-")
+	if len(parts) < 1 || len(parts) > 2 {
+		return false
+	}
+
+	// Language part (2-3 lowercase letters)
+	langPattern := `^[a-z]{2,3}$`
+	langRe := regexp.MustCompile(langPattern)
+	if !langRe.MatchString(parts[0]) {
+		return false
+	}
+
+	// Region part if present (2 uppercase letters)
+	if len(parts) == 2 {
+		regionPattern := `^[A-Z]{2}$`
+		regionRe := regexp.MustCompile(regionPattern)
+		if !regionRe.MatchString(parts[1]) {
+			return false
+		}
+	}
+
+	return true
+}

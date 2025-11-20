@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/yagofernandes/yamlang/internal/config"
-	"github.com/yagofernandes/yamlang/internal/domain"
-	"github.com/yagofernandes/yamlang/internal/engine"
+	"github.com/yfernandes/yamlang/internal/config"
+	"github.com/yfernandes/yamlang/internal/domain"
+	"github.com/yfernandes/yamlang/internal/engine"
 )
 
 // Engine is the public API for the YAMLANG financial projection engine

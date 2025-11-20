@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/yagofernandes/yamlang/internal/domain"
+	"github.com/yfernandes/yamlang/internal/domain"
 )
 
 func TestEngineRun(t *testing.T) {

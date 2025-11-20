@@ -3,7 +3,7 @@ package domain
 import (
 	"testing"
 
-	"github.com/yagofernandes/yamlang/internal/config"
+	"github.com/yfernandes/yamlang/internal/config"
 )
 
 func TestCompilerCompile(t *testing.T) {

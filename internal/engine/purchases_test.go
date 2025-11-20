@@ -3,7 +3,7 @@ package engine
 import (
 	"testing"
 
-	"github.com/yagofernandes/yamlang/internal/domain"
+	"github.com/yfernandes/yamlang/internal/domain"
 )
 
 func TestSchedulePurchases(t *testing.T) {

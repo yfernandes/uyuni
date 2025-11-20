@@ -1,10 +1,8 @@
 module github.com/yfernandes/yamlang
 
-go 1.21
+go 1.23
 
-require (
-	gopkg.in/yaml.v3 v3.0.1
-)
+require gopkg.in/yaml.v3 v3.0.1
 
 // Future dependencies (commented out until needed):
 // github.com/charmbracelet/bubbletea - for TUI

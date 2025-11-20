@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/yagofernandes/yamlang/internal/domain"
+	"github.com/yfernandes/yamlang/internal/domain"
 )
 
 // Engine is the core simulation engine
