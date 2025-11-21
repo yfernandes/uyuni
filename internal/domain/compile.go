@@ -2,6 +2,8 @@ package domain
 
 import (
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/yfernandes/yamlang/internal/config"
@@ -33,12 +35,55 @@ func (c *Compiler) Compile(cfg *config.Config) (*Model, error) {
 }
 
 // flattenExpenses recursively flattens the expense tree into a list of cashflows
-func (c *Compiler) flattenExpenses(expenses map[string]config.ExpenseNode, parentPath []string) ([]*Cashflow, error) {
-	// TODO: Implement expense flattening
-	// Walk the tree, collect all nodes with "cost" field
-	// Build category path from tree position
-	// Handle $triggeredBy sugar
-	return nil, fmt.Errorf("not implemented")
+func (c *Compiler) flattenExpenses(cfg *config.Config, expenses map[string]config.ExpenseNode, parentPath []string) ([]*Cashflow, error) {
+	var cashflows []*Cashflow
+
+	for key, node := range expenses {
+		currentPath := append(parentPath, key)
+		hasChildren := len(node.Children) > 0
+		hasCost := node.Cost != 0
+
+		if !hasChildren && !hasCost {
+			return nil, fmt.Errorf("expense '%s' must have either children or cost", strings.Join(currentPath, "."))
+		}
+
+		if hasChildren {
+			children, err := c.flattenExpenses(cfg, node.Children, currentPath)
+			if err != nil {
+				return nil, err
+			}
+			cashflows = append(cashflows, children...)
+		}
+
+		if hasCost {
+			if node.Cost <= 0 {
+				return nil, fmt.Errorf("expense '%s' cost must be positive", strings.Join(currentPath, "."))
+			}
+
+			account, err := resolveAccount(cfg, node.Account)
+			if err != nil {
+				return nil, err
+			}
+
+			schedule, err := compileExpenseSchedule(cfg, node.Schedule, node.TriggeredBy)
+			if err != nil {
+				return nil, err
+			}
+
+			cashflows = append(cashflows, &Cashflow{
+				ID:           strings.Join(currentPath, "."),
+				Label:        firstNonEmpty(node.Label, key),
+				Kind:         CashflowKindExpense,
+				Amount:       node.Cost,
+				Account:      account,
+				CategoryPath: append([]string(nil), currentPath...),
+				Schedule:     schedule,
+				Metadata:     node.Meta,
+			})
+		}
+	}
+
+	return cashflows, nil
 }
 
 // flattenPurchases recursively flattens the purchase tree and computes effective priorities
@@ -55,14 +100,153 @@ func (c *Compiler) flattenPurchases(purchases map[string]config.PurchaseNode, de
 
 // parseMonth converts "YYYY-MM" string to time.Time (first day of month)
 func parseMonth(s string) (time.Time, error) {
-	// TODO: Implement date parsing
-	// Parse "YYYY-MM" format
-	// Return time.Time normalized to first day of month in UTC
-	return time.Time{}, fmt.Errorf("not implemented")
+	t, err := time.Parse("2006-01", s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid month format '%s': %w", s, err)
+	}
+
+	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC), nil
 }
 
 // resolveEventMonth resolves an event reference to its month
 func (c *Compiler) resolveEventMonth(eventID string, events map[string]*Event) (time.Time, error) {
 	// TODO: Implement event lookup
 	return time.Time{}, fmt.Errorf("not implemented")
+}
+
+func compileExpenseSchedule(cfg *config.Config, schedule *config.Schedule, triggeredBy string) (RecurrenceSchedule, error) {
+	compiled, err := compileSchedule(cfg, schedule)
+	if err != nil {
+		return RecurrenceSchedule{}, err
+	}
+
+	if triggeredBy != "" {
+		compiled.TriggeredBy = &triggeredBy
+	}
+
+	return compiled, nil
+}
+
+func compileSchedule(cfg *config.Config, schedule *config.Schedule) (RecurrenceSchedule, error) {
+	if cfg == nil {
+		return RecurrenceSchedule{}, fmt.Errorf("config is required to compile schedule")
+	}
+
+	// Default monthly recurring schedule when none provided
+	if schedule == nil {
+		return defaultRecurringSchedule(cfg)
+	}
+
+	compiled := RecurrenceSchedule{Count: schedule.Count}
+
+	switch schedule.Kind {
+	case "recurring":
+		compiled.Kind = ScheduleKindRecurring
+	case "once":
+		compiled.Kind = ScheduleKindOnce
+	case "parcelado":
+		compiled.Kind = ScheduleKindParcelado
+	default:
+		return RecurrenceSchedule{}, fmt.Errorf("unsupported schedule kind '%s'", schedule.Kind)
+	}
+
+	if schedule.Frequency != nil {
+		if schedule.Frequency.Every <= 0 {
+			return RecurrenceSchedule{}, fmt.Errorf("schedule frequency.every must be positive")
+		}
+
+		freq := Frequency{Every: schedule.Frequency.Every}
+		switch strings.ToLower(schedule.Frequency.Unit) {
+		case "month":
+			freq.Unit = FrequencyUnitMonth
+		case "year":
+			freq.Unit = FrequencyUnitYear
+		default:
+			return RecurrenceSchedule{}, fmt.Errorf("unsupported frequency unit '%s'", schedule.Frequency.Unit)
+		}
+		compiled.Frequency = &freq
+	}
+
+	if schedule.StartMonth != "" {
+		start, err := parseMonth(schedule.StartMonth)
+		if err != nil {
+			return RecurrenceSchedule{}, err
+		}
+		compiled.StartMonth = start
+	}
+
+	if schedule.EndMonth != "" {
+		end, err := parseMonth(schedule.EndMonth)
+		if err != nil {
+			return RecurrenceSchedule{}, err
+		}
+		compiled.EndMonth = &end
+	}
+
+	if schedule.TriggeredBy != nil {
+		compiled.OffsetMonths = schedule.TriggeredBy.OffsetMonths
+		trigger := schedule.TriggeredBy.Event
+		compiled.TriggeredBy = &trigger
+	}
+
+	if compiled.Kind == ScheduleKindRecurring && compiled.Frequency == nil {
+		compiled.Frequency = &Frequency{
+			Unit:  FrequencyUnitMonth,
+			Every: 1,
+		}
+	}
+
+	if compiled.StartMonth.IsZero() {
+		start, err := parseMonth(cfg.General.StartMonth)
+		if err != nil {
+			return RecurrenceSchedule{}, err
+		}
+		compiled.StartMonth = start
+	}
+
+	return compiled, nil
+}
+
+func defaultRecurringSchedule(cfg *config.Config) (RecurrenceSchedule, error) {
+	start, err := parseMonth(cfg.General.StartMonth)
+	if err != nil {
+		return RecurrenceSchedule{}, err
+	}
+
+	return RecurrenceSchedule{
+		Kind: ScheduleKindRecurring,
+		Frequency: &Frequency{
+			Unit:  FrequencyUnitMonth,
+			Every: 1,
+		},
+		StartMonth: start,
+	}, nil
+}
+
+func resolveAccount(cfg *config.Config, explicit string) (string, error) {
+	if explicit != "" {
+		return explicit, nil
+	}
+
+	if cfg == nil || len(cfg.Accounts) == 0 {
+		return "", fmt.Errorf("no accounts configured")
+	}
+
+	accountIDs := make([]string, 0, len(cfg.Accounts))
+	for id := range cfg.Accounts {
+		accountIDs = append(accountIDs, id)
+	}
+	sort.Strings(accountIDs)
+
+	// Pick deterministic first account
+	return accountIDs[0], nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
