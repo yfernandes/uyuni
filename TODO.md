@@ -1,4 +1,8 @@
-# YAMLANG Implementation TODO
+
+  - [x] Add comprehensive error messages
+  - [x] Write tests
+
+- [x] `internal/config/schema_test.go`# YAMLANG Implementation TODO
 
 This file tracks implementation progress. Check off items as you complete them!
 
