@@ -55,14 +55,18 @@ func (c *Compiler) flattenPurchases(purchases map[string]config.PurchaseNode, de
 
 // parseMonth converts "YYYY-MM" string to time.Time (first day of month)
 func parseMonth(s string) (time.Time, error) {
-	// TODO: Implement date parsing
-	// Parse "YYYY-MM" format
-	// Return time.Time normalized to first day of month in UTC
-	return time.Time{}, fmt.Errorf("not implemented")
+	t, err := time.Parse("2006-01", s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid month format: %w", err)
+	}
+	return t.UTC(), nil
 }
 
 // resolveEventMonth resolves an event reference to its month
-func (c *Compiler) resolveEventMonth(eventID string, events map[string]*Event) (time.Time, error) {
-	// TODO: Implement event lookup
-	return time.Time{}, fmt.Errorf("not implemented")
+func (c *Compiler) resolveEventMonth(cfg *config.Config, eventID string) (time.Time, error) {
+	event, ok := cfg.Events[eventID]
+	if !ok {
+		return time.Time{}, fmt.Errorf("event not found: %s", eventID)
+	}
+	return parseMonth(event.Month)
 }
