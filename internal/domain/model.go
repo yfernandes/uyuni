@@ -74,26 +74,26 @@ const (
 
 // Purchase represents a flattened purchase item with resolved priority
 type Purchase struct {
-	ID               string
-	Label            string
-	Cost             float64 // in base currency
-	Account          string  // account ID
-	CategoryPath     []string
-	EffectivePriority int     // computed from tree
-	PlannedMonth     *time.Time
-	Schedule         RecurrenceSchedule
-	Metadata         map[string]interface{}
+	ID                string
+	Label             string
+	Cost              float64 // in base currency
+	Account           string  // account ID
+	CategoryPath      []string
+	EffectivePriority int // computed from tree
+	PlannedMonth      *time.Time
+	Schedule          RecurrenceSchedule
+	Metadata          map[string]interface{}
 }
 
 // RecurrenceSchedule describes when cashflows occur
 type RecurrenceSchedule struct {
 	Kind         ScheduleKind
-	Frequency    *Frequency        // for recurring/parcelado
-	StartMonth   time.Time         // normalized
-	EndMonth     *time.Time        // optional, normalized
-	Count        int               // for parcelado
-	TriggeredBy  *string           // event ID
-	OffsetMonths int               // months after trigger
+	Frequency    *Frequency // for recurring/parcelado
+	StartMonth   time.Time  // normalized
+	EndMonth     *time.Time // optional, normalized
+	Count        int        // for parcelado
+	TriggeredBy  *string    // event ID
+	OffsetMonths int        // months after trigger
 }
 
 // ScheduleKind represents the type of schedule
@@ -121,15 +121,15 @@ const (
 
 // InvestmentPolicy describes forced investment rules
 type InvestmentPolicy struct {
-	Enabled       bool
-	Frequency     Frequency
-	AmountMode    InvestmentAmountMode
-	AmountValue   float64
-	AmountRef     string // reference to income for percent_of
+	Enabled        bool
+	Frequency      Frequency
+	AmountMode     InvestmentAmountMode
+	AmountValue    float64
+	AmountRef      string // reference to income for percent_of
 	TriggerAccount string
-	TriggerOp     ComparisonOp
-	TriggerValue  float64
-	TargetAccount string
+	TriggerOp      ComparisonOp
+	TriggerValue   float64
+	TargetAccount  string
 }
 
 // InvestmentAmountMode describes how investment amount is calculated
