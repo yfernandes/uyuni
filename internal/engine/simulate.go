@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/yfernandes/yamlang/internal/domain"
@@ -37,26 +38,29 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 		return nil, fmt.Errorf("model is required")
 	}
 
-	// Initialize account balances
+	// 1. Initialize timeline and account balances
+	horizonMonths := model.Config.HorizonMonths
+	if horizonMonths <= 0 {
+		horizonMonths = 12 // Default to 1 year
+	}
+
+	// Initialize balances from start balances
 	balances := make(map[string]float64)
 	for id, acc := range model.Accounts {
 		balances[id] = acc.StartBalance
 	}
 
-	// Initialize result tracking
-	var months []*MonthResult
+	// 2. Simulate month by month
+	months := make([]*MonthResult, 0, horizonMonths)
 	totalIncome := 0.0
 	totalExpenses := 0.0
 	totalDebts := 0.0
 	totalInvestments := 0.0
 
-	// Simulate each month
-	for monthIdx := 0; monthIdx < model.Config.HorizonMonths; monthIdx++ {
-		currentMonth := addMonths(model.Config.StartMonth, monthIdx)
-
+	for monthIdx := 0; monthIdx < horizonMonths; monthIdx++ {
 		monthResult := &MonthResult{
 			Index:     monthIdx,
-			Month:     formatMonth(currentMonth),
+			Month:     formatMonth(addMonths(model.Config.StartMonth, monthIdx)),
 			Balances:  make(map[string]float64),
 			Cashflows: []*CashflowDetail{},
 		}
@@ -65,7 +69,7 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 		for _, cf := range model.Cashflows {
 			occurs, err := e.evaluateCashflowForMonth(cf, monthIdx, model)
 			if err != nil {
-				return nil, fmt.Errorf("error evaluating cashflow %s: %w", cf.ID, err)
+				return nil, fmt.Errorf("month %d: failed to evaluate cashflow %s: %w", monthIdx, cf.ID, err)
 			}
 
 			if occurs {
@@ -80,54 +84,56 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 				}
 				monthResult.Cashflows = append(monthResult.Cashflows, detail)
 
-				// Update balances and totals based on cashflow kind
+				// Update account balance
+				balances[cf.Account] += cf.Amount
+
+				// Accumulate by kind
 				switch cf.Kind {
 				case domain.CashflowKindIncome:
-					balances[cf.Account] += cf.Amount
 					monthResult.Income += cf.Amount
 					totalIncome += cf.Amount
 				case domain.CashflowKindExpense:
-					balances[cf.Account] -= cf.Amount
 					monthResult.Expenses += cf.Amount
 					totalExpenses += cf.Amount
 				case domain.CashflowKindDebt:
-					balances[cf.Account] -= cf.Amount
 					monthResult.Debts += cf.Amount
 					totalDebts += cf.Amount
 				}
 			}
 		}
 
-		// Apply investment policy if enabled
+		// Apply forced investments (if enabled)
 		if model.Investments != nil && model.Investments.Enabled {
-			investmentAmount, err := e.evaluateInvestment(model, balances, monthIdx)
+			investment, err := e.evaluateInvestment(model.Investments, monthIdx, balances)
 			if err != nil {
-				return nil, fmt.Errorf("error evaluating investment: %w", err)
+				return nil, fmt.Errorf("month %d: failed to evaluate investment: %w", monthIdx, err)
 			}
-			if investmentAmount > 0 {
-				monthResult.Investments = investmentAmount
-				totalInvestments += investmentAmount
+			if investment > 0 {
+				monthResult.Investments = investment
+				totalInvestments += investment
+				// Move money to target account (if specified)
+				if model.Investments.TriggerAccount != "" && model.Investments.TargetAccount != "" {
+					balances[model.Investments.TriggerAccount] -= investment
+					balances[model.Investments.TargetAccount] += investment
+				}
 			}
 		}
 
 		// Calculate net cashflow
 		monthResult.NetCashflow = monthResult.Income - monthResult.Expenses - monthResult.Debts - monthResult.Investments
 
-		// Copy final balances for this month
-		for id, balance := range balances {
-			monthResult.Balances[id] = balance
+		// Copy current balances to month result
+		for id, bal := range balances {
+			monthResult.Balances[id] = bal
 		}
 
 		months = append(months, monthResult)
 	}
 
-	// Schedule purchases based on priority
-	scheduledPurchases, err := e.schedulePurchases(model, months)
-	if err != nil {
-		return nil, fmt.Errorf("error scheduling purchases: %w", err)
-	}
+	// 3. Schedule purchases based on priority and available cash
+	scheduledPurchases := e.schedulePurchases(model.Purchases, months, balances)
 
-	// Count affordable vs unaffordable purchases
+	// 4. Build summary
 	affordable := 0
 	unaffordable := 0
 	for _, sp := range scheduledPurchases {
@@ -138,7 +144,6 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 		}
 	}
 
-	// Build summary
 	summary := ProjectionSummary{
 		TotalIncome:           totalIncome,
 		TotalExpenses:         totalExpenses,
@@ -158,9 +163,9 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 
 // ProjectionResult contains the complete simulation output
 type ProjectionResult struct {
-	Months            []*MonthResult
+	Months             []*MonthResult
 	ScheduledPurchases []*ScheduledPurchase
-	Summary           ProjectionSummary
+	Summary            ProjectionSummary
 }
 
 // MonthResult represents the state for a single month
@@ -192,18 +197,18 @@ type ScheduledPurchase struct {
 	Label       string
 	Cost        float64
 	Priority    int
-	ScheduledAt *int    // month index, nil if can't afford
-	Reason      string  // why it's scheduled here or why it can't be scheduled
+	ScheduledAt *int   // month index, nil if can't afford
+	Reason      string // why it's scheduled here or why it can't be scheduled
 }
 
 // ProjectionSummary contains high-level statistics
 type ProjectionSummary struct {
-	TotalIncome          float64
-	TotalExpenses        float64
-	TotalDebts           float64
-	TotalInvestments     float64
-	FinalBalances        map[string]float64
-	PurchasesAffordable  int
+	TotalIncome           float64
+	TotalExpenses         float64
+	TotalDebts            float64
+	TotalInvestments      float64
+	FinalBalances         map[string]float64
+	PurchasesAffordable   int
 	PurchasesUnaffordable int
 }
 
@@ -212,200 +217,226 @@ func (e *Engine) evaluateCashflowForMonth(cf *domain.Cashflow, monthIndex int, m
 	schedule := cf.Schedule
 	currentMonth := addMonths(model.Config.StartMonth, monthIndex)
 
-	// Check if cashflow is triggered by an event
-	if schedule.TriggeredBy != nil {
-		event, exists := model.Events[*schedule.TriggeredBy]
-		if !exists {
-			return false, fmt.Errorf("event %s not found", *schedule.TriggeredBy)
-		}
-		// Calculate trigger month with offset
-		triggerMonth := addMonths(event.Month, schedule.OffsetMonths)
-
-		// For event-triggered cashflows, check if we're past the trigger
-		if currentMonth.Before(triggerMonth) {
-			return false, nil
-		}
-
-		// If it's a recurring triggered cashflow, check frequency from trigger month
-		if schedule.Kind == domain.ScheduleKindRecurring {
-			monthsSinceTrigger := monthDiff(triggerMonth, currentMonth)
-			return matchesFrequency(monthsSinceTrigger, schedule.Frequency), nil
-		}
-
-		// For once schedules, only trigger on the exact month
-		return currentMonth.Equal(triggerMonth), nil
-	}
-
-	// Check if before start month
+	// Check if we're before start month
 	if currentMonth.Before(schedule.StartMonth) {
 		return false, nil
 	}
 
-	// Check if after end month (if specified)
+	// Check if we're after end month (if specified)
 	if schedule.EndMonth != nil && currentMonth.After(*schedule.EndMonth) {
 		return false, nil
 	}
 
-	// Calculate months since start
-	monthsSinceStart := monthDiff(schedule.StartMonth, currentMonth)
+	// Handle event-triggered schedules
+	if schedule.TriggeredBy != nil {
+		event, ok := model.Events[*schedule.TriggeredBy]
+		if !ok {
+			return false, fmt.Errorf("event not found: %s", *schedule.TriggeredBy)
+		}
+		triggerMonth := addMonths(event.Month, schedule.OffsetMonths)
 
+		// For triggered schedules, treat as recurring from trigger month
+		if currentMonth.Before(triggerMonth) {
+			return false, nil
+		}
+		// Adjust schedule to start from trigger month
+		if schedule.Kind == domain.ScheduleKindRecurring {
+			// Check if this month matches the frequency from trigger month
+			monthsSinceTrigger := monthDiff(triggerMonth, currentMonth)
+			return e.matchesFrequency(monthsSinceTrigger, schedule.Frequency), nil
+		}
+		// Once or parcelado triggered at exact month (or offset)
+		return currentMonth.Equal(triggerMonth), nil
+	}
+
+	// Handle schedule kinds
 	switch schedule.Kind {
-	case domain.ScheduleKindRecurring:
-		return matchesFrequency(monthsSinceStart, schedule.Frequency), nil
-
 	case domain.ScheduleKindOnce:
-		// Occurs only in the start month
+		// Occurs only at start month
 		return currentMonth.Equal(schedule.StartMonth), nil
 
+	case domain.ScheduleKindRecurring:
+		// Check frequency
+		monthsSinceStart := monthDiff(schedule.StartMonth, currentMonth)
+		return e.matchesFrequency(monthsSinceStart, schedule.Frequency), nil
+
 	case domain.ScheduleKindParcelado:
-		// Installments occur every month for Count months
-		if schedule.Count > 0 && monthsSinceStart < schedule.Count {
-			return true, nil
+		// Occurs for 'count' months starting from start month
+		monthsSinceStart := monthDiff(schedule.StartMonth, currentMonth)
+		if monthsSinceStart < 0 {
+			return false, nil
 		}
-		return false, nil
+		if schedule.Count > 0 && monthsSinceStart >= schedule.Count {
+			return false, nil
+		}
+		// Check frequency (installments might not be every month)
+		return e.matchesFrequency(monthsSinceStart, schedule.Frequency), nil
 
 	default:
 		return false, fmt.Errorf("unknown schedule kind: %s", schedule.Kind)
 	}
 }
 
-// matchesFrequency checks if the given number of months matches the frequency pattern
-func matchesFrequency(monthsSinceStart int, freq *domain.Frequency) bool {
+// matchesFrequency checks if the given month offset matches the frequency pattern
+func (e *Engine) matchesFrequency(monthsFromStart int, freq *domain.Frequency) bool {
 	if freq == nil {
-		return false
+		return true // No frequency means every occurrence
 	}
 
 	switch freq.Unit {
 	case domain.FrequencyUnitMonth:
-		return monthsSinceStart%freq.Every == 0
+		// Every N months
+		return monthsFromStart%freq.Every == 0
+
 	case domain.FrequencyUnitYear:
-		return monthsSinceStart%(freq.Every*12) == 0
+		// Every N years (convert to months)
+		monthInterval := freq.Every * 12
+		return monthsFromStart%monthInterval == 0
+
 	default:
 		return false
 	}
 }
 
-// evaluateInvestment calculates forced investment amount for this month
-func (e *Engine) evaluateInvestment(model *domain.Model, balances map[string]float64, monthIdx int) (float64, error) {
-	inv := model.Investments
-	if inv == nil || !inv.Enabled {
+// evaluateInvestment determines if and how much to invest this month
+func (e *Engine) evaluateInvestment(policy *domain.InvestmentPolicy, monthIndex int, balances map[string]float64) (float64, error) {
+	if policy == nil || !policy.Enabled {
 		return 0, nil
 	}
 
-	// Check if investment should occur this month based on frequency
-	if !matchesFrequency(monthIdx, &inv.Frequency) {
+	// Check frequency - only invest on matching months
+	if !e.matchesFrequency(monthIndex, &policy.Frequency) {
 		return 0, nil
 	}
 
-	// If there's a trigger condition, evaluate it
-	if inv.TriggerAccount != "" {
-		balance := balances[inv.TriggerAccount]
-		conditionMet := false
+	// Check trigger condition (if specified)
+	if policy.TriggerAccount != "" {
+		balance := balances[policy.TriggerAccount]
+		triggered := false
 
-		switch inv.TriggerOp {
+		switch policy.TriggerOp {
 		case domain.ComparisonOpGTE:
-			conditionMet = balance >= inv.TriggerValue
+			triggered = balance >= policy.TriggerValue
 		case domain.ComparisonOpLTE:
-			conditionMet = balance <= inv.TriggerValue
+			triggered = balance <= policy.TriggerValue
 		case domain.ComparisonOpGT:
-			conditionMet = balance > inv.TriggerValue
+			triggered = balance > policy.TriggerValue
 		case domain.ComparisonOpLT:
-			conditionMet = balance < inv.TriggerValue
+			triggered = balance < policy.TriggerValue
 		case domain.ComparisonOpEQ:
-			conditionMet = balance == inv.TriggerValue
+			triggered = balance == policy.TriggerValue
 		}
 
-		if !conditionMet {
+		if !triggered {
 			return 0, nil
 		}
 	}
 
 	// Calculate investment amount
-	var amount float64
-	switch inv.AmountMode {
+	switch policy.AmountMode {
 	case domain.InvestmentAmountModeFixed:
-		amount = inv.AmountValue
-	case domain.InvestmentAmountModePercentOf:
-		// For MVP, assume "income" or specific cashflow reference
-		// Simplified: use percentage of total balance
-		if inv.AmountRef != "" {
-			// Reference-based percentage calculation would go here
-			// For now, use simplified approach
-			amount = balances[inv.TriggerAccount] * (inv.AmountValue / 100)
-		}
-	}
+		return policy.AmountValue, nil
 
-	return amount, nil
+	case domain.InvestmentAmountModePercentOf:
+		// For MVP, percent_of is not fully implemented (would need income reference)
+		// Just use the value as a fixed amount for now
+		return policy.AmountValue, nil
+
+	default:
+		return 0, fmt.Errorf("unknown investment amount mode: %s", policy.AmountMode)
+	}
 }
 
-// schedulePurchases determines when each purchase can be made based on priority and available funds
-func (e *Engine) schedulePurchases(model *domain.Model, months []*MonthResult) ([]*ScheduledPurchase, error) {
-	if len(model.Purchases) == 0 {
-		return nil, nil
+// schedulePurchases determines when each purchase can be afforded
+func (e *Engine) schedulePurchases(purchases []*domain.Purchase, months []*MonthResult, finalBalances map[string]float64) []*ScheduledPurchase {
+	if len(purchases) == 0 {
+		return nil
 	}
 
-	// Sort purchases by priority (higher priority first)
-	sortedPurchases := make([]*domain.Purchase, len(model.Purchases))
-	copy(sortedPurchases, model.Purchases)
+	// Sort purchases by effective priority (ascending = higher priority first)
+	sortedPurchases := make([]*domain.Purchase, len(purchases))
+	copy(sortedPurchases, purchases)
 	sortByPriority(sortedPurchases)
 
-	var scheduled []*ScheduledPurchase
+	scheduled := make([]*ScheduledPurchase, 0, len(purchases))
 
-	// Track cumulative balances across months for scheduling
+	// Track available cash per account per month
+	availableCash := make(map[string]map[int]float64)
+	for accountID := range finalBalances {
+		availableCash[accountID] = make(map[int]float64)
+		for idx, month := range months {
+			availableCash[accountID][idx] = month.Balances[accountID]
+		}
+	}
+
+	// Try to schedule each purchase
 	for _, purchase := range sortedPurchases {
-		sp := &ScheduledPurchase{
-			PurchaseID: purchase.ID,
-			Label:      purchase.Label,
-			Cost:       purchase.Cost,
-			Priority:   purchase.EffectivePriority,
+		account := purchase.Account
+		if account == "" {
+			// Skip purchases without account
+			scheduled = append(scheduled, &ScheduledPurchase{
+				PurchaseID:  purchase.ID,
+				Label:       purchase.Label,
+				Cost:        purchase.Cost,
+				Priority:    purchase.EffectivePriority,
+				ScheduledAt: nil,
+				Reason:      "no account specified",
+			})
+			continue
 		}
 
-		// Find first month where we can afford this purchase
-		affordableMonth := -1
-		for i, month := range months {
-			// Check if the target account has enough balance
-			accountBalance := month.Balances[purchase.Account]
-			if accountBalance >= purchase.Cost {
-				affordableMonth = i
+		// Find the first month where we can afford this purchase
+		var scheduledMonth *int
+		for monthIdx := range months {
+			if availableCash[account][monthIdx] >= purchase.Cost {
+				scheduledMonth = &monthIdx
+				// Deduct cost from this and all future months
+				for futureIdx := monthIdx; futureIdx < len(months); futureIdx++ {
+					availableCash[account][futureIdx] -= purchase.Cost
+				}
 				break
 			}
 		}
 
-		if affordableMonth >= 0 {
-			sp.ScheduledAt = &affordableMonth
-			sp.Reason = fmt.Sprintf("Affordable in month %d", affordableMonth)
-		} else {
-			sp.Reason = "Insufficient funds within projection horizon"
+		reason := ""
+		if scheduledMonth == nil {
+			reason = "insufficient funds in projection horizon"
 		}
 
-		scheduled = append(scheduled, sp)
+		scheduled = append(scheduled, &ScheduledPurchase{
+			PurchaseID:  purchase.ID,
+			Label:       purchase.Label,
+			Cost:        purchase.Cost,
+			Priority:    purchase.EffectivePriority,
+			ScheduledAt: scheduledMonth,
+			Reason:      reason,
+		})
 	}
 
-	return scheduled, nil
+	return scheduled
 }
+// Helper functions for date manipulation and formatting
 
-// Helper functions for date manipulation
+// formatMonth formats a time.Time as "YYYY-MM"
 func formatMonth(t time.Time) string {
 	return t.Format("2006-01")
 }
 
+// addMonths adds N months to a time.Time
 func addMonths(t time.Time, months int) time.Time {
 	return t.AddDate(0, months, 0)
 }
 
+// monthDiff returns the number of months between two times
 func monthDiff(from, to time.Time) int {
 	years := to.Year() - from.Year()
 	months := int(to.Month()) - int(from.Month())
 	return years*12 + months
 }
 
+// sortByPriority sorts purchases by effective priority (ascending = higher priority first)
 func sortByPriority(purchases []*domain.Purchase) {
-	// Sort by effective priority descending (higher priority first)
-	for i := 0; i < len(purchases)-1; i++ {
-		for j := i + 1; j < len(purchases); j++ {
-			if purchases[i].EffectivePriority < purchases[j].EffectivePriority {
-				purchases[i], purchases[j] = purchases[j], purchases[i]
-			}
-		}
-	}
+	sort.Slice(purchases, func(i, j int) bool {
+		return purchases[i].EffectivePriority < purchases[j].EffectivePriority
+	})
 }
