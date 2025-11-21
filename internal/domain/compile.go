@@ -21,17 +21,87 @@ func NewCompiler() *Compiler {
 
 // Compile transforms a Config into a Model
 func (c *Compiler) Compile(cfg *config.Config) (*Model, error) {
-	// TODO: Implement compilation
-	// 1. Parse and normalize dates (YYYY-MM -> time.Time)
-	// 2. Compile accounts
-	// 3. Compile events
-	// 4. Flatten and compile cashflows (income + expenses + debts)
-	// 5. Flatten and compile purchases with effective priorities
-	// 6. Compile investment policy
-	// 7. Resolve all references (account IDs, event IDs, income refs)
-	// 8. Validate no dangling references
+	if cfg == nil {
+		return nil, fmt.Errorf("config is required")
+	}
 
-	return nil, fmt.Errorf("not implemented")
+	// 1. Parse and normalize start date
+	startMonth, err := parseMonth(cfg.General.StartMonth)
+	if err != nil {
+		return nil, fmt.Errorf("invalid start_month: %w", err)
+	}
+
+	// 2. Compile accounts
+	accounts, err := c.compileAccounts(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile accounts: %w", err)
+	}
+
+	// 3. Compile events
+	events, err := c.compileEvents(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile events: %w", err)
+	}
+
+	// 4. Flatten and compile cashflows (income + expenses + debts)
+	var cashflows []*Cashflow
+
+	// Compile income
+	incomeCashflows, err := c.compileIncome(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile income: %w", err)
+	}
+	cashflows = append(cashflows, incomeCashflows...)
+
+	// Flatten expenses
+	expenseCashflows, err := c.flattenExpenses(cfg, cfg.Expenses, []string{"expenses"})
+	if err != nil {
+		return nil, fmt.Errorf("failed to flatten expenses: %w", err)
+	}
+	cashflows = append(cashflows, expenseCashflows...)
+
+	// Compile debts
+	debtCashflows, err := c.compileDebts(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile debts: %w", err)
+	}
+	cashflows = append(cashflows, debtCashflows...)
+
+	// 5. Flatten and compile purchases with effective priorities
+	var purchases []*Purchase
+	if cfg.Purchases.Items != nil {
+		purchases, err = c.flattenPurchases(cfg.Purchases.Items, cfg.Purchases.Defaults, []string{"purchases"}, 0)
+		if err != nil {
+			return nil, fmt.Errorf("failed to flatten purchases: %w", err)
+		}
+	}
+
+	// 6. Compile investment policy
+	var investments *InvestmentPolicy
+	if cfg.ForcedInvestments != nil && cfg.ForcedInvestments.Enabled {
+		investments, err = c.compileInvestmentPolicy(cfg)
+		if err != nil {
+			return nil, fmt.Errorf("failed to compile investment policy: %w", err)
+		}
+	}
+
+	// Build the model
+	model := &Model{
+		Config: ModelConfig{
+			BaseCurrency:  cfg.General.BaseCurrency,
+			StartMonth:    startMonth,
+			HorizonMonths: cfg.General.HorizonMonths,
+			Locale:        cfg.General.Locale,
+			FXRates:       cfg.General.FX,
+		},
+		Accounts:    accounts,
+		Events:      events,
+		Cashflows:   cashflows,
+		Purchases:   purchases,
+		Investments: investments,
+	}
+
+	return model, nil
 }
 
 // flattenExpenses recursively flattens the expense tree into a list of cashflows
@@ -323,4 +393,235 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// compileAccounts converts config accounts to domain accounts
+func (c *Compiler) compileAccounts(cfg *config.Config) (map[string]*Account, error) {
+	if len(cfg.Accounts) == 0 {
+		return nil, fmt.Errorf("at least one account is required")
+	}
+
+	accounts := make(map[string]*Account, len(cfg.Accounts))
+	for id, acc := range cfg.Accounts {
+		// Determine account type
+		var accType AccountType
+		switch acc.Type {
+		case "checking":
+			accType = AccountTypeChecking
+		case "savings":
+			accType = AccountTypeSavings
+		case "investment":
+			accType = AccountTypeInvestment
+		case "cash":
+			accType = AccountTypeCash
+		case "credit":
+			accType = AccountTypeCredit
+		default:
+			return nil, fmt.Errorf("account '%s' has invalid type '%s'", id, acc.Type)
+		}
+
+		// Determine currency (default to base currency)
+		currency := acc.Currency
+		if currency == "" {
+			currency = cfg.General.BaseCurrency
+		}
+
+		accounts[id] = &Account{
+			ID:           id,
+			Label:        firstNonEmpty(acc.Label, id),
+			Type:         accType,
+			Currency:     currency,
+			StartBalance: acc.StartBalance,
+			Metadata:     acc.Meta,
+		}
+	}
+
+	return accounts, nil
+}
+
+// compileEvents converts config events to domain events
+func (c *Compiler) compileEvents(cfg *config.Config) (map[string]*Event, error) {
+	if len(cfg.Events) == 0 {
+		return make(map[string]*Event), nil // Empty map is valid
+	}
+
+	events := make(map[string]*Event, len(cfg.Events))
+	for id, evt := range cfg.Events {
+		month, err := parseMonth(evt.Month)
+		if err != nil {
+			return nil, fmt.Errorf("event '%s' has invalid month: %w", id, err)
+		}
+
+		events[id] = &Event{
+			ID:    id,
+			Label: firstNonEmpty(evt.Label, id),
+			Month: month,
+			Tags:  evt.Tags,
+		}
+	}
+
+	return events, nil
+}
+
+// compileIncome converts config income to domain cashflows
+func (c *Compiler) compileIncome(cfg *config.Config) ([]*Cashflow, error) {
+	if len(cfg.Income) == 0 {
+		return nil, nil // No income is valid
+	}
+
+	var cashflows []*Cashflow
+	for id, inc := range cfg.Income {
+		// For MVP, only support base income (derived income is future feature)
+		if inc.Kind != "" && inc.Kind != "base" {
+			return nil, fmt.Errorf("income '%s': only 'base' kind is supported in MVP (got '%s')", id, inc.Kind)
+		}
+
+		// Resolve account
+		account, err := resolveAccount(cfg, inc.Account)
+		if err != nil {
+			return nil, fmt.Errorf("income '%s': %w", id, err)
+		}
+
+		// Compile schedule (default to monthly recurring)
+		schedule, err := compileSchedule(cfg, inc.Schedule)
+		if err != nil {
+			return nil, fmt.Errorf("income '%s': %w", id, err)
+		}
+
+		// Income amounts are positive
+		amount := inc.Amount
+		if amount < 0 {
+			return nil, fmt.Errorf("income '%s' amount must be positive", id)
+		}
+
+		cashflows = append(cashflows, &Cashflow{
+			ID:           "income." + id,
+			Label:        firstNonEmpty(inc.Label, id),
+			Kind:         CashflowKindIncome,
+			Amount:       amount,
+			Account:      account,
+			CategoryPath: []string{"income", id},
+			Schedule:     schedule,
+			Metadata:     inc.Meta,
+		})
+	}
+
+	return cashflows, nil
+}
+
+// compileDebts converts config debts to domain cashflows
+func (c *Compiler) compileDebts(cfg *config.Config) ([]*Cashflow, error) {
+	if len(cfg.Debts) == 0 {
+		return nil, nil // No debts is valid
+	}
+
+	var cashflows []*Cashflow
+	for id, debt := range cfg.Debts {
+		// Compile repayment schedule
+		schedule, err := compileSchedule(cfg, &debt.Repayment.Schedule)
+		if err != nil {
+			return nil, fmt.Errorf("debt '%s': %w", id, err)
+		}
+
+		// For MVP, only support fixed repayment amounts
+		if debt.Repayment.Amount.Mode != "fixed" {
+			return nil, fmt.Errorf("debt '%s': only 'fixed' repayment mode is supported in MVP (got '%s')", id, debt.Repayment.Amount.Mode)
+		}
+
+		// Debt payments are negative (money going out)
+		amount := debt.Repayment.Amount.Value
+		if amount <= 0 {
+			return nil, fmt.Errorf("debt '%s' repayment amount must be positive", id)
+		}
+
+		cashflows = append(cashflows, &Cashflow{
+			ID:           "debts." + id,
+			Label:        firstNonEmpty(debt.Label, id),
+			Kind:         CashflowKindDebt,
+			Amount:       amount,
+			Account:      debt.Account,
+			CategoryPath: []string{"debts", id},
+			Schedule:     schedule,
+			Metadata:     debt.Meta,
+		})
+	}
+
+	return cashflows, nil
+}
+
+// compileInvestmentPolicy converts config forced investments to domain investment policy
+func (c *Compiler) compileInvestmentPolicy(cfg *config.Config) (*InvestmentPolicy, error) {
+	inv := cfg.ForcedInvestments
+	if inv == nil || !inv.Enabled {
+		return nil, nil
+	}
+
+	// Compile frequency
+	freq := Frequency{
+		Unit:  FrequencyUnit(strings.ToLower(inv.Frequency.Unit)),
+		Every: inv.Frequency.Every,
+	}
+
+	// Validate frequency unit
+	if freq.Unit != FrequencyUnitMonth && freq.Unit != FrequencyUnitYear {
+		return nil, fmt.Errorf("forced_investments: unsupported frequency unit '%s'", inv.Frequency.Unit)
+	}
+
+	// Compile amount mode
+	var amountMode InvestmentAmountMode
+	var amountValue float64
+	var amountRef string
+
+	switch inv.Amount.Mode {
+	case "fixed":
+		amountMode = InvestmentAmountModeFixed
+		amountValue = inv.Amount.Value
+	case "percent_of":
+		amountMode = InvestmentAmountModePercentOf
+		amountValue = inv.Amount.Value // Value is used for both modes
+		amountRef = inv.Amount.PercentOf
+	default:
+		return nil, fmt.Errorf("forced_investments: unsupported amount mode '%s'", inv.Amount.Mode)
+	}
+
+	// Compile trigger (optional)
+	var triggerAccount string
+	var triggerOp ComparisonOp
+	var triggerValue float64
+	var targetAccount string
+
+	if inv.Trigger != nil {
+		triggerAccount = inv.Trigger.Condition.Account
+		triggerValue = inv.Trigger.Condition.Value
+
+		// Parse comparison operator
+		switch inv.Trigger.Condition.Op {
+		case ">=":
+			triggerOp = ComparisonOpGTE
+		case "<=":
+			triggerOp = ComparisonOpLTE
+		case ">":
+			triggerOp = ComparisonOpGT
+		case "<":
+			triggerOp = ComparisonOpLT
+		case "==":
+			triggerOp = ComparisonOpEQ
+		default:
+			return nil, fmt.Errorf("forced_investments: unsupported trigger operator '%s'", inv.Trigger.Condition.Op)
+		}
+
+		targetAccount = inv.Trigger.TargetAccount
+	}
+
+	return &InvestmentPolicy{
+		Enabled:        true,
+		Frequency:      freq,
+		AmountMode:     amountMode,
+		AmountValue:    amountValue,
+		AmountRef:      amountRef,
+		TriggerAccount: triggerAccount,
+		TriggerOp:      triggerOp,
+		TriggerValue:   triggerValue,
+		TargetAccount:  targetAccount,
+	}, nil
 }
