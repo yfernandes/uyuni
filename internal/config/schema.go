@@ -138,6 +138,30 @@ type Priority struct {
 	Mode  string `yaml:"mode"` // "absolute" or "relative"
 }
 
+// UnmarshalYAML implements custom unmarshaling for Priority to support shorthand syntax
+// Supports both:
+//   - Shorthand: priority: 5 (interpreted as absolute priority level 5)
+//   - Full form: priority: { mode: "absolute", level: 5 }
+func (p *Priority) UnmarshalYAML(unmarshal func(interface{}) error) error {
+	// Try unmarshaling as integer (shorthand)
+	var level int
+	if err := unmarshal(&level); err == nil {
+		p.Level = level
+		p.Mode = "absolute" // Default to absolute for shorthand
+		return nil
+	}
+
+	// Try unmarshaling as full struct
+	type priorityAlias Priority // Avoid infinite recursion
+	var full priorityAlias
+	if err := unmarshal(&full); err != nil {
+		return err
+	}
+	p.Level = full.Level
+	p.Mode = full.Mode
+	return nil
+}
+
 // Schedule describes when and how often something happens
 type Schedule struct {
 	Kind        string     `yaml:"kind"` // "recurring", "once", "parcelado"

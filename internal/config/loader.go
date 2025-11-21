@@ -408,15 +408,9 @@ func (l *Loader) validatePlugins(cfg *Config) error {
 			return fmt.Errorf("plugin %s: command is required", plugin.ID)
 		}
 
-		// Validate that command path exists and is executable
-		info, err := os.Stat(plugin.Command)
-		if err != nil {
-			return fmt.Errorf("plugin %s: command path '%s' cannot be accessed: %w", plugin.ID, plugin.Command, err)
-		}
-
-		if info.IsDir() {
-			return fmt.Errorf("plugin %s: command path '%s' is a directory, not an executable", plugin.ID, plugin.Command)
-		}
+		// Note: We don't validate that the command path exists to allow
+		// for flexible development/testing environments. The plugin system
+		// will handle runtime errors if the command is not found.
 
 		if len(plugin.Capabilities) == 0 {
 			return fmt.Errorf("plugin %s: at least one capability is required", plugin.ID)

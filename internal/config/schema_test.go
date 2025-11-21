@@ -737,3 +737,61 @@ func TestAllAccountTypes(t *testing.T) {
 		t.Errorf("unexpected error for valid account types: %v", err)
 	}
 }
+
+func TestPriorityShorthand(t *testing.T) {
+	tests := []struct {
+		name      string
+		yamlStr   string
+		wantMode  string
+		wantLevel int
+	}{
+		{
+			name:      "integer shorthand",
+			yamlStr:   "5",
+			wantMode:  "absolute",
+			wantLevel: 5,
+		},
+		{
+			name:      "zero shorthand",
+			yamlStr:   "0",
+			wantMode:  "absolute",
+			wantLevel: 0,
+		},
+		{
+			name:      "negative shorthand",
+			yamlStr:   "-3",
+			wantMode:  "absolute",
+			wantLevel: -3,
+		},
+		{
+			name:      "full form absolute",
+			yamlStr:   "mode: absolute\nlevel: 10",
+			wantMode:  "absolute",
+			wantLevel: 10,
+		},
+		{
+			name:      "full form relative",
+			yamlStr:   "mode: relative\nlevel: 2",
+			wantMode:  "relative",
+			wantLevel: 2,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var priority Priority
+			err := yaml.Unmarshal([]byte(tt.yamlStr), &priority)
+			if err != nil {
+				t.Fatalf("failed to unmarshal: %v", err)
+			}
+
+			if priority.Mode != tt.wantMode {
+				t.Errorf("expected mode %s, got %s", tt.wantMode, priority.Mode)
+			}
+
+			if priority.Level != tt.wantLevel {
+				t.Errorf("expected level %d, got %d", tt.wantLevel, priority.Level)
+			}
+		})
+	}
+}
