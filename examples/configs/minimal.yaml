@@ -43,9 +43,9 @@ expenses:
     cost: 150.0
     schedule:
       kind: "recurring"
-      frequency:
-        unit: "month"
-        every: 2
+      unit: "month"
+      every: 2
+      start_month: "@now"
 
 purchases:
   defaults:

@@ -97,6 +97,7 @@ expenses:
         kind: "recurring"
         unit: "month"
         every: 3
+        start_month: "@now"
     wet_food:
       cost: 21.36
       quantity: 4
@@ -172,6 +173,7 @@ expenses:
           kind: "recurring"
           unit: "year"
           every: 1
+          start_month: "@now"
       service_b:
         cost: 5
         currency: "EUR"
@@ -300,6 +302,7 @@ purchases:
         kind: "recurring"
         unit: "year"
         every: 1
+        start_month: "@now"
     socks_set:
       cost: 55
       # frequency: "every year"
@@ -307,6 +310,7 @@ purchases:
         kind: "recurring"
         unit: "year"
         every: 1
+        start_month: "@now"
 
   transportation:
     drivers_license:

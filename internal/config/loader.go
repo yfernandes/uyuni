@@ -49,6 +49,9 @@ func (l *Loader) LoadFromReader(ctx context.Context, reader interface{}) (*Confi
 		return nil, fmt.Errorf("failed to parse YAML: %w", err)
 	}
 
+	// Replace @now decorators with actual start_month from config
+	l.replaceDecorators(&cfg)
+
 	// Normalize config (merge aliases like frequency->schedule, starts->start_month)
 	l.normalize(&cfg)
 
@@ -446,14 +449,22 @@ func (l *Loader) validateSchedule(path string, schedule *Schedule) error {
 		if err := l.validateFrequency(path, schedule.Frequency); err != nil {
 			return err
 		}
+
+		// For non-monthly recurring schedules, start_month is required
+		// because we need to know when the first occurrence happens
+		if schedule.Frequency.Every != 1 || schedule.Frequency.Unit != "month" {
+			if schedule.StartMonth == "" {
+				return fmt.Errorf("%s: start_month is required for non-monthly recurring schedules (every %d %s)", path, schedule.Frequency.Every, schedule.Frequency.Unit)
+			}
+		}
 	}
 
-	if schedule.StartMonth != "" && !isValidYYYYMM(schedule.StartMonth) {
-		return fmt.Errorf("%s.start_month '%s' must be in YYYY-MM format", path, schedule.StartMonth)
+	if schedule.StartMonth != "" && !isDecorator(schedule.StartMonth) && !isValidYYYYMM(schedule.StartMonth) {
+		return fmt.Errorf("%s.start_month '%s' must be in YYYY-MM format or a valid decorator like @now", path, schedule.StartMonth)
 	}
 
-	if schedule.EndMonth != "" && !isValidYYYYMM(schedule.EndMonth) {
-		return fmt.Errorf("%s.end_month '%s' must be in YYYY-MM format", path, schedule.EndMonth)
+	if schedule.EndMonth != "" && !isDecorator(schedule.EndMonth) && !isValidYYYYMM(schedule.EndMonth) {
+		return fmt.Errorf("%s.end_month '%s' must be in YYYY-MM format or a valid decorator like @now", path, schedule.EndMonth)
 	}
 
 	if schedule.Count < 0 {
@@ -641,6 +652,11 @@ func isValidYYYYMM(s string) bool {
 	return re.MatchString(s)
 }
 
+// isDecorator checks if a string is a valid decorator like @now, !now, or @now()
+func isDecorator(s string) bool {
+	return s == "@now" || s == "!now" || s == "@now()"
+}
+
 // isValidCurrencyCode checks if a string is a valid ISO 4217 currency code
 func isValidCurrencyCode(code string) bool {
 	// ISO 4217 codes are 3 uppercase letters
@@ -683,6 +699,76 @@ func isValidLocale(locale string) bool {
 }
 
 // normalize handles config aliases and merges (frequency->schedule, starts->start_month, etc)
+// replaceDecorators replaces decorator syntax like @now with actual values
+// @now is replaced with the config's start_month
+func (l *Loader) replaceDecorators(cfg *Config) {
+	if cfg.General.StartMonth == "" {
+		return // Can't replace @now without a start month
+	}
+
+	replaceDecoratorInExpenses(cfg.Expenses, cfg.General.StartMonth)
+	replaceDecoratorInPurchases(cfg.Purchases.Items, cfg.General.StartMonth)
+	replaceDecoratorInIncome(cfg.Income, cfg.General.StartMonth)
+
+	// Handle debts
+	for id, debt := range cfg.Debts {
+		replaceDecoratorInSchedule(&debt.Repayment.Schedule, cfg.General.StartMonth)
+		cfg.Debts[id] = debt
+	}
+
+	// Handle forced investments
+	if cfg.ForcedInvestments != nil && cfg.ForcedInvestments.Trigger != nil &&
+		cfg.ForcedInvestments.Trigger.TargetAccount == "@now" {
+		cfg.ForcedInvestments.Trigger.TargetAccount = cfg.General.StartMonth
+	}
+}
+
+// replaceDecoratorInExpenses recursively replaces @now in expense schedules
+func replaceDecoratorInExpenses(nodes map[string]ExpenseNode, baseMonth string) {
+	for key, node := range nodes {
+		if node.Schedule != nil {
+			replaceDecoratorInSchedule(node.Schedule, baseMonth)
+		}
+		if len(node.Children) > 0 {
+			replaceDecoratorInExpenses(node.Children, baseMonth)
+		}
+		nodes[key] = node
+	}
+}
+
+// replaceDecoratorInPurchases recursively replaces @now in purchase schedules
+func replaceDecoratorInPurchases(nodes map[string]PurchaseNode, baseMonth string) {
+	for key, node := range nodes {
+		if node.Schedule != nil {
+			replaceDecoratorInSchedule(node.Schedule, baseMonth)
+		}
+		if len(node.Children) > 0 {
+			replaceDecoratorInPurchases(node.Children, baseMonth)
+		}
+		nodes[key] = node
+	}
+}
+
+// replaceDecoratorInIncome replaces @now in income schedules
+func replaceDecoratorInIncome(incomes map[string]Income, baseMonth string) {
+	for key, income := range incomes {
+		if income.Schedule != nil {
+			replaceDecoratorInSchedule(income.Schedule, baseMonth)
+		}
+		incomes[key] = income
+	}
+}
+
+// replaceDecoratorInSchedule replaces @now with the base month in a schedule
+func replaceDecoratorInSchedule(sched *Schedule, baseMonth string) {
+	if sched.StartMonth == "@now" || sched.StartMonth == "!now" || sched.StartMonth == "@now()" {
+		sched.StartMonth = baseMonth
+	}
+	if sched.EndMonth == "@now" || sched.EndMonth == "!now" || sched.EndMonth == "@now()" {
+		sched.EndMonth = baseMonth
+	}
+}
+
 func (l *Loader) normalize(cfg *Config) {
 	// Normalize expenses
 	normalizeExpenseNodes(cfg.Expenses)
