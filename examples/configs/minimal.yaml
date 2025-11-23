@@ -4,14 +4,14 @@ general:
   user: "Example User"
   base_currency: "BRL"
   start_month: "2025-01"
-  horizon_months: 12
+  horizon_months: 16
   locale: "en-US"
 
 accounts:
   checking:
     label: "Main Checking Account"
     type: "checking"
-    start_balance: 1000.0
+    start_balance: 0
 
 income:
   salary:
@@ -38,6 +38,14 @@ expenses:
   groceries:
     label: "Groceries"
     cost: 800.0
+  cleaning_supplies:
+    label: "Cleaning Supplies"
+    cost: 150.0
+    schedule:
+      kind: "recurring"
+      frequency:
+        unit: "month"
+        every: 2
 
 purchases:
   defaults:
@@ -51,7 +59,9 @@ purchases:
   laptop:
     cost: 2000.0
     priority: 0
+    account: "checking" # Add this
 
   phone:
     cost: 1000.0
     priority: 1
+    account: "checking" # Add this

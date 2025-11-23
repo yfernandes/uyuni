@@ -12,7 +12,7 @@ func TestLoadMinimalExample(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to load minimal.yaml: %v", err)
 	}
-	
+
 	fmt.Printf("✓ Loaded config for user: %s\n", cfg.General.User)
 	fmt.Printf("✓ Accounts: %d\n", len(cfg.Accounts))
 	fmt.Printf("✓ Income sources: %d\n", len(cfg.Income))

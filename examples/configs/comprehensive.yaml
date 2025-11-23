@@ -62,13 +62,19 @@ expenses:
 
     specialist:
       cost: 500
-      frequency: "every 6 months"
+      # TODO Implement parsing for complex frequency patterns
+      # frequency: "every 6 months"
+      frequency:
+        kind: "recurring"
+        unit: "month"
+        every: 6
       starts: "2026-01"
 
   personal:
     education:
       cost: 160
-      ends: "2029-04"
+      # TODO: Implement ends field (shorthand for schedule.end_month)
+      # ends: "2029-04"
 
     phone_plan:
       cost: 40
@@ -86,7 +92,11 @@ expenses:
     label: "Pet Expenses"
     dry_food:
       cost: 120
-      frequency: "every 3 months"
+      # frequency: "every 3 months"
+      frequency:
+        kind: "recurring"
+        unit: "month"
+        every: 3
     wet_food:
       cost: 21.36
       quantity: 4
@@ -158,7 +168,10 @@ expenses:
     vpn:
       service_a:
         cost: 375
-        frequency: "yearly"
+        frequency:
+          kind: "recurring"
+          unit: "year"
+          every: 1
       service_b:
         cost: 5
         currency: "EUR"
@@ -282,10 +295,18 @@ purchases:
       cost: 110.32
     underwear_set:
       cost: 110
-      frequency: "every year"
+      # frequency: "every year"
+      frequency:
+        kind: "recurring"
+        unit: "year"
+        every: 1
     socks_set:
       cost: 55
-      frequency: "every year"
+      # frequency: "every year"
+      frequency:
+        kind: "recurring"
+        unit: "year"
+        every: 1
 
   transportation:
     drivers_license:

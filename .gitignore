@@ -37,6 +37,11 @@ vendor/
 .env.local
 .env.*.local
 
+# Personal finance data
+yago-full.yaml
+yagos.csv
+Contas Pessoais - Flattened.csv
+
 # Debug
 __debug_bin
 

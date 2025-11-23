@@ -49,6 +49,9 @@ func (l *Loader) LoadFromReader(ctx context.Context, reader interface{}) (*Confi
 		return nil, fmt.Errorf("failed to parse YAML: %w", err)
 	}
 
+	// Normalize config (merge aliases like frequency->schedule, starts->start_month)
+	l.normalize(&cfg)
+
 	if err := l.Validate(&cfg); err != nil {
 		return nil, fmt.Errorf("config validation failed: %w", err)
 	}
@@ -677,4 +680,121 @@ func isValidLocale(locale string) bool {
 	}
 
 	return true
+}
+
+// normalize handles config aliases and merges (frequency->schedule, starts->start_month, etc)
+func (l *Loader) normalize(cfg *Config) {
+	// Normalize expenses
+	normalizeExpenseNodes(cfg.Expenses)
+
+	// Normalize purchases
+	normalizePurchaseNodes(cfg.Purchases.Items)
+}
+
+// normalizeExpenseNodes recursively normalizes expense nodes
+func normalizeExpenseNodes(nodes map[string]ExpenseNode) {
+	for key, node := range nodes {
+		// Merge frequency into schedule
+		if node.Frequency != nil && node.Schedule == nil {
+			node.Schedule = node.Frequency
+			node.Frequency = nil
+		}
+
+		// Normalize schedule (flatten frequency format if needed)
+		if node.Schedule != nil {
+			normalizeSchedule(node.Schedule)
+		}
+
+		// Merge starts into schedule.start_month
+		if node.Starts != "" {
+			if node.Schedule == nil {
+				node.Schedule = &Schedule{}
+			}
+			if node.Schedule.StartMonth == "" {
+				node.Schedule.StartMonth = node.Starts
+			}
+			node.Starts = ""
+		}
+
+		// Default quantity to 1 if not set
+		if node.Quantity == 0 {
+			node.Quantity = 1
+		}
+
+		// Recursively normalize children
+		if len(node.Children) > 0 {
+			normalizeExpenseNodes(node.Children)
+		}
+
+		nodes[key] = node
+	}
+}
+
+// normalizePurchaseNodes recursively normalizes purchase nodes
+func normalizePurchaseNodes(nodes map[string]PurchaseNode) {
+	for key, node := range nodes {
+		// Merge frequency into schedule
+		if node.Frequency != nil && node.Schedule == nil {
+			node.Schedule = node.Frequency
+			node.Frequency = nil
+		}
+
+		// Normalize schedule (flatten frequency format if needed)
+		if node.Schedule != nil {
+			normalizeSchedule(node.Schedule)
+		}
+
+		// Merge starts into schedule.start_month
+		if node.Starts != "" {
+			if node.Schedule == nil {
+				node.Schedule = &Schedule{}
+			}
+			if node.Schedule.StartMonth == "" {
+				node.Schedule.StartMonth = node.Starts
+			}
+			node.Starts = ""
+		}
+
+		// Default quantity to 1 if not set
+		if node.Quantity == 0 {
+			node.Quantity = 1
+		}
+
+		// Recursively normalize children
+		if len(node.Children) > 0 {
+			normalizePurchaseNodes(node.Children)
+		}
+
+		nodes[key] = node
+	}
+}
+
+// normalizeSchedule converts flat frequency format (kind, unit, every) to nested (kind, frequency: {unit, every})
+func normalizeSchedule(sched *Schedule) {
+	// If unit or every are set at schedule level, create a frequency and move them there
+	if sched.Unit != "" || sched.Every != 0 {
+		if sched.Frequency == nil {
+			sched.Frequency = &Frequency{}
+		}
+		if sched.Unit != "" {
+			sched.Frequency.Unit = sched.Unit
+			sched.Unit = ""
+		}
+		if sched.Every != 0 {
+			sched.Frequency.Every = sched.Every
+			sched.Every = 0
+		}
+	}
+}
+
+// LoadFile is a convenience function that loads a config from a file path
+func LoadFile(path string) (*Config, error) {
+	loader := NewLoader()
+	ctx := context.Background()
+	return loader.Load(ctx, path)
+}
+
+// FormatYAML takes a Config and returns it as formatted YAML bytes
+func FormatYAML(cfg *Config) ([]byte, error) {
+	return yaml.Marshal(cfg)
 }

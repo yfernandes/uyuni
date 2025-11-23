@@ -181,12 +181,12 @@ start_month: "2025-01"`,
 			wantErr: false,
 		},
 		{
-			name: "recurring without frequency",
+			name:    "recurring without frequency",
 			yamlStr: `kind: "recurring"`,
 			wantErr: true,
 		},
 		{
-			name: "invalid schedule kind",
+			name:    "invalid schedule kind",
 			yamlStr: `kind: "invalid_kind"`,
 			wantErr: true,
 		},
@@ -236,11 +236,11 @@ triggered_by:
 
 func TestPriorityParsing(t *testing.T) {
 	tests := []struct {
-		name       string
-		yamlStr    string
-		wantMode   string
-		wantLevel  int
-		wantErr    bool
+		name      string
+		yamlStr   string
+		wantMode  string
+		wantLevel int
+		wantErr   bool
 	}{
 		{
 			name:      "absolute priority",

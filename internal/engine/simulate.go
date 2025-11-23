@@ -84,18 +84,18 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 				}
 				monthResult.Cashflows = append(monthResult.Cashflows, detail)
 
-				// Update account balance
-				balances[cf.Account] += cf.Amount
-
-				// Accumulate by kind
+				// Update account balance based on cashflow kind
 				switch cf.Kind {
 				case domain.CashflowKindIncome:
+					balances[cf.Account] += cf.Amount
 					monthResult.Income += cf.Amount
 					totalIncome += cf.Amount
 				case domain.CashflowKindExpense:
+					balances[cf.Account] -= cf.Amount // Expenses reduce balance
 					monthResult.Expenses += cf.Amount
 					totalExpenses += cf.Amount
 				case domain.CashflowKindDebt:
+					balances[cf.Account] -= cf.Amount // Debts reduce balance
 					monthResult.Debts += cf.Amount
 					totalDebts += cf.Amount
 				}
@@ -133,7 +133,27 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 	// 3. Schedule purchases based on priority and available cash
 	scheduledPurchases := e.schedulePurchases(model.Purchases, months, balances)
 
-	// 4. Build summary
+	// 4. Apply scheduled purchases to month balances
+	for _, sp := range scheduledPurchases {
+		if sp.ScheduledAt != nil {
+			monthIdx := *sp.ScheduledAt
+			// Find the purchase to get the account
+			for _, purchase := range model.Purchases {
+				if purchase.ID == sp.PurchaseID {
+					account := purchase.Account
+					// Deduct from this month and all future months
+					for futureIdx := monthIdx; futureIdx < len(months); futureIdx++ {
+						months[futureIdx].Balances[account] -= sp.Cost
+					}
+					// Deduct from final balances too
+					balances[account] -= sp.Cost
+					break
+				}
+			}
+		}
+	}
+
+	// 5. Build summary
 	affordable := 0
 	unaffordable := 0
 	for _, sp := range scheduledPurchases {

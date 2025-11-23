@@ -3,24 +3,24 @@ package config
 // Config represents the top-level YAML configuration
 // This is the DTO (Data Transfer Object) layer that mirrors the YAML structure
 type Config struct {
-	Version           string                       `yaml:"version"`
-	General           General                      `yaml:"general"`
-	Accounts          map[string]Account           `yaml:"accounts"`
-	Events            map[string]Event             `yaml:"events"`
-	Income            map[string]Income            `yaml:"income"`
-	Debts             map[string]Debt              `yaml:"debts,omitempty"`
-	Expenses          map[string]ExpenseNode       `yaml:"expenses"`
-	Purchases         PurchasesSection             `yaml:"purchases"`
-	ForcedInvestments *ForcedInvestments           `yaml:"forced_investments,omitempty"`
-	Plugins           []PluginConfig               `yaml:"plugins,omitempty"`
-	Meta              map[string]interface{}       `yaml:"meta,omitempty"`
+	Version           string                 `yaml:"version"`
+	General           General                `yaml:"general"`
+	Accounts          map[string]Account     `yaml:"accounts"`
+	Events            map[string]Event       `yaml:"events"`
+	Income            map[string]Income      `yaml:"income"`
+	Debts             map[string]Debt        `yaml:"debts,omitempty"`
+	Expenses          map[string]ExpenseNode `yaml:"expenses"`
+	Purchases         PurchasesSection       `yaml:"purchases"`
+	ForcedInvestments *ForcedInvestments     `yaml:"forced_investments,omitempty"`
+	Plugins           []PluginConfig         `yaml:"plugins,omitempty"`
+	Meta              map[string]interface{} `yaml:"meta,omitempty"`
 }
 
 // General contains global configuration
 type General struct {
 	User          string             `yaml:"user"`
 	BaseCurrency  string             `yaml:"base_currency"`
-	StartMonth    string             `yaml:"start_month"`  // YYYY-MM format
+	StartMonth    string             `yaml:"start_month"` // YYYY-MM format
 	HorizonMonths int                `yaml:"horizon_months,omitempty"`
 	Locale        string             `yaml:"locale,omitempty"` // BCP47 locale code (e.g. "pt-BR")
 	FX            map[string]float64 `yaml:"fx,omitempty"`     // Currency code -> rate
@@ -74,7 +74,7 @@ type Interest struct {
 
 // Repayment describes how a debt is repaid
 type Repayment struct {
-	Schedule Schedule       `yaml:"schedule"`
+	Schedule Schedule        `yaml:"schedule"`
 	Amount   RepaymentAmount `yaml:"amount"`
 }
 
@@ -88,18 +88,24 @@ type RepaymentAmount struct {
 // ExpenseNode can be either a category or an expense item
 // Categories have children, items have cost
 type ExpenseNode struct {
-	// Category fields
-	Type     string                    `yaml:"_type,omitempty"` // metadata
-	Label    string                    `yaml:"label,omitempty"`
-	Meta     map[string]interface{}    `yaml:"meta,omitempty"`
-	Children map[string]ExpenseNode    `yaml:",inline"` // nested categories/items
+	// Category/Item metadata
+	Type        string                 `yaml:"_type,omitempty"` // metadata
+	Label       string                 `yaml:"label,omitempty"`
+	Desc        string                 `yaml:"desc,omitempty"` // description
+	Notes       string                 `yaml:"notes,omitempty"`
+	Tags        []string               `yaml:"tags,omitempty"`
+	Meta        map[string]interface{} `yaml:"meta,omitempty"`
+	Children    map[string]ExpenseNode `yaml:",inline"` // nested categories/items
 
 	// Item fields
-	Cost          float64   `yaml:"cost,omitempty"`
-	Currency      string    `yaml:"currency,omitempty"`
-	Account       string    `yaml:"account,omitempty"`
-	Schedule      *Schedule `yaml:"schedule,omitempty"`
-	TriggeredBy   string    `yaml:"$triggeredBy,omitempty"` // syntactic sugar
+	Cost        float64   `yaml:"cost,omitempty"`
+	Quantity    int       `yaml:"quantity,omitempty"` // multiplier (default 1)
+	Currency    string    `yaml:"currency,omitempty"`
+	Account     string    `yaml:"account,omitempty"`
+	Schedule    *Schedule `yaml:"schedule,omitempty"`
+	Frequency   *Schedule `yaml:"frequency,omitempty"` // synonym for schedule (for now)
+	Starts      string    `yaml:"starts,omitempty"` // TODO: support complex conditions like "1 month after X" or "when Y ends"
+	TriggeredBy string    `yaml:"$triggeredBy,omitempty"` // syntactic sugar
 }
 
 // PurchasesSection represents the special purchases hierarchy
@@ -117,17 +123,24 @@ type PurchaseDefaults struct {
 
 // PurchaseNode can be a category or purchase item
 type PurchaseNode struct {
-	// Category/item fields
-	Priority     *Priority                 `yaml:"priority,omitempty"`
-	P            *int                      `yaml:"$P,omitempty"` // syntactic sugar for priority
-	Children     map[string]PurchaseNode   `yaml:",inline"`
+	// Category/Item metadata
+	Label       string                 `yaml:"label,omitempty"`
+	Desc        string                 `yaml:"desc,omitempty"` // description
+	Notes       string                 `yaml:"notes,omitempty"`
+	Tags        []string               `yaml:"tags,omitempty"`
+	Priority    *Priority              `yaml:"priority,omitempty"`
+	P           *int                   `yaml:"$P,omitempty"` // syntactic sugar for priority
+	Children    map[string]PurchaseNode `yaml:",inline"`
 
 	// Item fields
 	Cost         float64                `yaml:"cost,omitempty"`
+	Quantity     int                    `yaml:"quantity,omitempty"` // multiplier (default 1)
 	Currency     string                 `yaml:"currency,omitempty"`
 	Account      string                 `yaml:"account,omitempty"`
 	PlannedMonth string                 `yaml:"planned_month,omitempty"`
 	Schedule     *Schedule              `yaml:"schedule,omitempty"`
+	Frequency    *Schedule              `yaml:"frequency,omitempty"` // synonym for schedule (for now)
+	Starts       string                 `yaml:"starts,omitempty"` // TODO: support complex conditions
 	TriggeredBy  string                 `yaml:"$triggeredBy,omitempty"`
 	Meta         map[string]interface{} `yaml:"meta,omitempty"`
 }
@@ -166,9 +179,11 @@ func (p *Priority) UnmarshalYAML(unmarshal func(interface{}) error) error {
 type Schedule struct {
 	Kind        string     `yaml:"kind"` // "recurring", "once", "parcelado"
 	Frequency   *Frequency `yaml:"frequency,omitempty"`
-	StartMonth  string     `yaml:"start_month,omitempty"`  // YYYY-MM
-	EndMonth    string     `yaml:"end_month,omitempty"`    // YYYY-MM
-	Count       int        `yaml:"count,omitempty"`        // for parcelado
+	Unit        string     `yaml:"unit,omitempty"` // shorthand: frequency.unit (flattened format)
+	Every       int        `yaml:"every,omitempty"` // shorthand: frequency.every (flattened format)
+	StartMonth  string     `yaml:"start_month,omitempty"` // YYYY-MM
+	EndMonth    string     `yaml:"end_month,omitempty"`   // YYYY-MM
+	Count       int        `yaml:"count,omitempty"`       // for parcelado
 	TriggeredBy *Trigger   `yaml:"triggered_by,omitempty"`
 }
 
