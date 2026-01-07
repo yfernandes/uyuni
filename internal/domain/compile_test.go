@@ -161,7 +161,7 @@ func TestFlattenExpensesSingleExpenseWithSchedule(t *testing.T) {
 		},
 	}
 
-	cashflows, err := c.flattenExpenses(cfg, expenses, []string{"expenses"})
+	cashflows, err := c.flattenExpenses(cfg, expenses, []string{"expenses"}, 1)
 	if err != nil {
 		t.Fatalf("flattenExpenses returned error: %v", err)
 	}
@@ -226,7 +226,7 @@ func TestFlattenExpensesNestedCategories(t *testing.T) {
 		},
 	}
 
-	cashflows, err := c.flattenExpenses(cfg, expenses, []string{"expenses"})
+	cashflows, err := c.flattenExpenses(cfg, expenses, []string{"expenses"}, 1)
 	if err != nil {
 		t.Fatalf("flattenExpenses returned error: %v", err)
 	}
@@ -271,7 +271,7 @@ func TestFlattenExpensesTriggeredBy(t *testing.T) {
 		},
 	}
 
-	cashflows, err := c.flattenExpenses(cfg, expenses, []string{"expenses"})
+	cashflows, err := c.flattenExpenses(cfg, expenses, []string{"expenses"}, 1)
 	if err != nil {
 		t.Fatalf("flattenExpenses returned error: %v", err)
 	}
@@ -297,7 +297,7 @@ func TestFlattenExpensesMissingCostError(t *testing.T) {
 		"invalid": {},
 	}
 
-	_, err := c.flattenExpenses(cfg, expenses, []string{"expenses"})
+	_, err := c.flattenExpenses(cfg, expenses, []string{"expenses"}, 1)
 	if err == nil {
 		t.Fatalf("expected error for missing cost and children")
 	}
@@ -313,7 +313,7 @@ func TestFlattenExpensesDefaultSchedule(t *testing.T) {
 		},
 	}
 
-	cashflows, err := c.flattenExpenses(cfg, expenses, []string{"expenses"})
+	cashflows, err := c.flattenExpenses(cfg, expenses, []string{"expenses"}, 1)
 	if err != nil {
 		t.Fatalf("flattenExpenses returned error: %v", err)
 	}
@@ -348,7 +348,7 @@ func TestFlattenExpensesDefaultAccount(t *testing.T) {
 		"gym": {Cost: 80},
 	}
 
-	cashflows, err := c.flattenExpenses(cfg, expenses, []string{"expenses"})
+	cashflows, err := c.flattenExpenses(cfg, expenses, []string{"expenses"}, 1)
 	if err != nil {
 		t.Fatalf("flattenExpenses returned error: %v", err)
 	}
@@ -684,7 +684,7 @@ func TestFlattenPurchases(t *testing.T) {
 	compiler := NewCompiler()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			purchases, err := compiler.flattenPurchases(tt.purchases, tt.defaults, tt.parentPath, tt.parentPriority)
+			purchases, err := compiler.flattenPurchases(baseTestConfig(), tt.purchases, tt.defaults, tt.parentPath, tt.parentPriority, 1)
 
 			if tt.shouldError && err == nil {
 				t.Errorf("expected error, got nil")
@@ -726,6 +726,7 @@ func TestEffectivePriority(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			purchases, err := compiler.flattenPurchases(
+				baseTestConfig(),
 				map[string]config.PurchaseNode{
 					"item": {
 						Priority: &config.Priority{Mode: tt.mode, Level: tt.level},
@@ -735,6 +736,7 @@ func TestEffectivePriority(t *testing.T) {
 				config.PurchaseDefaults{},
 				[]string{},
 				tt.parentPriority,
+				1,
 			)
 
 			if err != nil {
@@ -897,4 +899,1404 @@ func TestResolveEventMonth(t *testing.T) {
 // intPtr is a helper function to create a pointer to an int
 func intPtr(i int) *int {
 	return &i
+}
+
+func TestCompileAccounts(t *testing.T) {
+	tests := []struct {
+		name        string
+		cfg         *config.Config
+		wantCount   int
+		checkFn     func(t *testing.T, accounts map[string]*Account)
+		shouldError bool
+	}{
+		{
+			name: "all account types",
+			cfg: &config.Config{
+				General: config.General{BaseCurrency: "USD"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking", Currency: "USD", StartBalance: 1000},
+					"savings":  {Type: "savings", Currency: "USD", StartBalance: 5000},
+					"invest":   {Type: "investment", Currency: "USD", StartBalance: 10000},
+					"cash":     {Type: "cash", Currency: "BRL", StartBalance: 500},
+					"credit":   {Type: "credit", Currency: "USD", StartBalance: -2000},
+				},
+			},
+			wantCount: 5,
+			checkFn: func(t *testing.T, accounts map[string]*Account) {
+				if accounts["checking"].Type != AccountTypeChecking {
+					t.Errorf("expected checking type, got %s", accounts["checking"].Type)
+				}
+				if accounts["savings"].Type != AccountTypeSavings {
+					t.Errorf("expected savings type, got %s", accounts["savings"].Type)
+				}
+				if accounts["invest"].Type != AccountTypeInvestment {
+					t.Errorf("expected investment type, got %s", accounts["invest"].Type)
+				}
+				if accounts["cash"].Type != AccountTypeCash {
+					t.Errorf("expected cash type, got %s", accounts["cash"].Type)
+				}
+				if accounts["credit"].Type != AccountTypeCredit {
+					t.Errorf("expected credit type, got %s", accounts["credit"].Type)
+				}
+			},
+		},
+		{
+			name: "currency defaults to base currency",
+			cfg: &config.Config{
+				General: config.General{BaseCurrency: "BRL"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking", StartBalance: 1000},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, accounts map[string]*Account) {
+				if accounts["checking"].Currency != "BRL" {
+					t.Errorf("expected currency BRL, got %s", accounts["checking"].Currency)
+				}
+			},
+		},
+		{
+			name: "explicit currency overrides base currency",
+			cfg: &config.Config{
+				General: config.General{BaseCurrency: "BRL"},
+				Accounts: map[string]config.Account{
+					"usd_account": {Type: "checking", Currency: "USD", StartBalance: 1000},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, accounts map[string]*Account) {
+				if accounts["usd_account"].Currency != "USD" {
+					t.Errorf("expected currency USD, got %s", accounts["usd_account"].Currency)
+				}
+			},
+		},
+		{
+			name: "label defaults to id",
+			cfg: &config.Config{
+				General: config.General{BaseCurrency: "USD"},
+				Accounts: map[string]config.Account{
+					"my_account": {Type: "checking", StartBalance: 1000},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, accounts map[string]*Account) {
+				if accounts["my_account"].Label != "my_account" {
+					t.Errorf("expected label 'my_account', got %s", accounts["my_account"].Label)
+				}
+			},
+		},
+		{
+			name: "explicit label overrides id",
+			cfg: &config.Config{
+				General: config.General{BaseCurrency: "USD"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking", Label: "My Checking Account", StartBalance: 1000},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, accounts map[string]*Account) {
+				if accounts["checking"].Label != "My Checking Account" {
+					t.Errorf("expected label 'My Checking Account', got %s", accounts["checking"].Label)
+				}
+			},
+		},
+		{
+			name: "start balance is preserved",
+			cfg: &config.Config{
+				General: config.General{BaseCurrency: "USD"},
+				Accounts: map[string]config.Account{
+					"savings": {Type: "savings", StartBalance: 12345.67},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, accounts map[string]*Account) {
+				if accounts["savings"].StartBalance != 12345.67 {
+					t.Errorf("expected balance 12345.67, got %f", accounts["savings"].StartBalance)
+				}
+			},
+		},
+		{
+			name: "metadata is preserved",
+			cfg: &config.Config{
+				General: config.General{BaseCurrency: "USD"},
+				Accounts: map[string]config.Account{
+					"checking": {
+						Type:         "checking",
+						StartBalance: 1000,
+						Meta: map[string]interface{}{
+							"bank":   "Example Bank",
+							"branch": "001",
+						},
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, accounts map[string]*Account) {
+				if accounts["checking"].Metadata["bank"] != "Example Bank" {
+					t.Errorf("expected metadata bank 'Example Bank', got %v", accounts["checking"].Metadata["bank"])
+				}
+				if accounts["checking"].Metadata["branch"] != "001" {
+					t.Errorf("expected metadata branch '001', got %v", accounts["checking"].Metadata["branch"])
+				}
+			},
+		},
+		{
+			name: "invalid account type",
+			cfg: &config.Config{
+				General: config.General{BaseCurrency: "USD"},
+				Accounts: map[string]config.Account{
+					"invalid": {Type: "invalid_type", StartBalance: 1000},
+				},
+			},
+			shouldError: true,
+		},
+		{
+			name: "no accounts (error)",
+			cfg: &config.Config{
+				General:  config.General{BaseCurrency: "USD"},
+				Accounts: map[string]config.Account{},
+			},
+			shouldError: true,
+		},
+	}
+
+	compiler := NewCompiler()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			accounts, err := compiler.compileAccounts(tt.cfg)
+
+			if tt.shouldError && err == nil {
+				t.Errorf("expected error, got nil")
+				return
+			}
+			if !tt.shouldError && err != nil {
+				t.Errorf("unexpected error: %v", err)
+				return
+			}
+
+			if !tt.shouldError {
+				if len(accounts) != tt.wantCount {
+					t.Errorf("expected %d accounts, got %d", tt.wantCount, len(accounts))
+				}
+
+				if tt.checkFn != nil {
+					tt.checkFn(t, accounts)
+				}
+			}
+		})
+	}
+}
+
+func TestCompileEvents(t *testing.T) {
+	tests := []struct {
+		name        string
+		cfg         *config.Config
+		wantCount   int
+		checkFn     func(t *testing.T, events map[string]*Event)
+		shouldError bool
+	}{
+		{
+			name: "empty events map (valid)",
+			cfg: &config.Config{
+				Events: map[string]config.Event{},
+			},
+			wantCount: 0,
+		},
+		{
+			name: "single event",
+			cfg: &config.Config{
+				Events: map[string]config.Event{
+					"birthday": {
+						Label: "My Birthday",
+						Month: "2025-06",
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, events map[string]*Event) {
+				evt := events["birthday"]
+				if evt.ID != "birthday" {
+					t.Errorf("expected ID 'birthday', got %s", evt.ID)
+				}
+				if evt.Label != "My Birthday" {
+					t.Errorf("expected label 'My Birthday', got %s", evt.Label)
+				}
+				expectedMonth := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+				if evt.Month != expectedMonth {
+					t.Errorf("expected month %v, got %v", expectedMonth, evt.Month)
+				}
+			},
+		},
+		{
+			name: "multiple events",
+			cfg: &config.Config{
+				Events: map[string]config.Event{
+					"event1": {Month: "2025-01"},
+					"event2": {Month: "2025-06"},
+					"event3": {Month: "2025-12"},
+				},
+			},
+			wantCount: 3,
+			checkFn: func(t *testing.T, events map[string]*Event) {
+				if _, ok := events["event1"]; !ok {
+					t.Error("event1 not found")
+				}
+				if _, ok := events["event2"]; !ok {
+					t.Error("event2 not found")
+				}
+				if _, ok := events["event3"]; !ok {
+					t.Error("event3 not found")
+				}
+			},
+		},
+		{
+			name: "label defaults to id",
+			cfg: &config.Config{
+				Events: map[string]config.Event{
+					"birthday": {Month: "2025-06"},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, events map[string]*Event) {
+				if events["birthday"].Label != "birthday" {
+					t.Errorf("expected label to default to 'birthday', got %s", events["birthday"].Label)
+				}
+			},
+		},
+		{
+			name: "explicit label overrides id",
+			cfg: &config.Config{
+				Events: map[string]config.Event{
+					"event1": {
+						Label: "Important Event",
+						Month: "2025-06",
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, events map[string]*Event) {
+				if events["event1"].Label != "Important Event" {
+					t.Errorf("expected label 'Important Event', got %s", events["event1"].Label)
+				}
+			},
+		},
+		{
+			name: "tags are preserved",
+			cfg: &config.Config{
+				Events: map[string]config.Event{
+					"birthday": {
+						Month: "2025-06",
+						Tags:  []string{"personal", "important"},
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, events map[string]*Event) {
+				tags := events["birthday"].Tags
+				if len(tags) != 2 {
+					t.Errorf("expected 2 tags, got %d", len(tags))
+				}
+				if tags[0] != "personal" || tags[1] != "important" {
+					t.Errorf("unexpected tags: %v", tags)
+				}
+			},
+		},
+		{
+			name: "invalid month format",
+			cfg: &config.Config{
+				Events: map[string]config.Event{
+					"invalid": {
+						Month: "2025-13",
+					},
+				},
+			},
+			shouldError: true,
+		},
+		{
+			name: "invalid month format (wrong separator)",
+			cfg: &config.Config{
+				Events: map[string]config.Event{
+					"invalid": {
+						Month: "2025/06",
+					},
+				},
+			},
+			shouldError: true,
+		},
+	}
+
+	compiler := NewCompiler()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			events, err := compiler.compileEvents(tt.cfg)
+
+			if tt.shouldError && err == nil {
+				t.Errorf("expected error, got nil")
+				return
+			}
+			if !tt.shouldError && err != nil {
+				t.Errorf("unexpected error: %v", err)
+				return
+			}
+
+			if !tt.shouldError {
+				if len(events) != tt.wantCount {
+					t.Errorf("expected %d events, got %d", tt.wantCount, len(events))
+				}
+
+				if tt.checkFn != nil {
+					tt.checkFn(t, events)
+				}
+			}
+		})
+	}
+}
+
+func TestCompileIncome(t *testing.T) {
+	tests := []struct {
+		name        string
+		cfg         *config.Config
+		wantCount   int
+		checkFn     func(t *testing.T, cashflows []*Cashflow)
+		shouldError bool
+	}{
+		{
+			name: "empty income map (valid)",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			wantCount: 0,
+		},
+		{
+			name: "single income item",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking"},
+				},
+				Income: map[string]config.Income{
+					"salary": {
+						Label:   "Monthly Salary",
+						Kind:    "base",
+						Amount:  5000,
+						Account: "checking",
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				cf := cashflows[0]
+				if cf.ID != "income.salary" {
+					t.Errorf("expected ID 'income.salary', got %s", cf.ID)
+				}
+				if cf.Label != "Monthly Salary" {
+					t.Errorf("expected label 'Monthly Salary', got %s", cf.Label)
+				}
+				if cf.Kind != CashflowKindIncome {
+					t.Errorf("expected kind income, got %s", cf.Kind)
+				}
+				if cf.Amount != 5000 {
+					t.Errorf("expected amount 5000, got %f", cf.Amount)
+				}
+				if cf.Account != "checking" {
+					t.Errorf("expected account 'checking', got %s", cf.Account)
+				}
+				if !reflect.DeepEqual(cf.CategoryPath, []string{"income", "salary"}) {
+					t.Errorf("expected category path [income salary], got %v", cf.CategoryPath)
+				}
+			},
+		},
+		{
+			name: "multiple income items",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking"},
+				},
+				Income: map[string]config.Income{
+					"salary":    {Amount: 5000, Account: "checking"},
+					"freelance": {Amount: 2000, Account: "checking"},
+				},
+			},
+			wantCount: 2,
+		},
+		{
+			name: "label defaults to id",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking"},
+				},
+				Income: map[string]config.Income{
+					"salary": {
+						Amount:  5000,
+						Account: "checking",
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				if cashflows[0].Label != "salary" {
+					t.Errorf("expected label to default to 'salary', got %s", cashflows[0].Label)
+				}
+			},
+		},
+		{
+			name: "account resolution defaults to first account",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Accounts: map[string]config.Account{
+					"zz_account": {Type: "checking"},
+					"aa_account": {Type: "savings"},
+				},
+				Income: map[string]config.Income{
+					"salary": {Amount: 5000},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				if cashflows[0].Account != "aa_account" {
+					t.Errorf("expected default account 'aa_account', got %s", cashflows[0].Account)
+				}
+			},
+		},
+		{
+			name: "default schedule is monthly recurring",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking"},
+				},
+				Income: map[string]config.Income{
+					"salary": {Amount: 5000, Account: "checking"},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				if cashflows[0].Schedule.Kind != ScheduleKindRecurring {
+					t.Errorf("expected recurring schedule, got %s", cashflows[0].Schedule.Kind)
+				}
+				if cashflows[0].Schedule.Frequency == nil {
+					t.Error("expected frequency to be set")
+				} else {
+					if cashflows[0].Schedule.Frequency.Unit != FrequencyUnitMonth {
+						t.Errorf("expected monthly frequency, got %s", cashflows[0].Schedule.Frequency.Unit)
+					}
+					if cashflows[0].Schedule.Frequency.Every != 1 {
+						t.Errorf("expected frequency every 1, got %d", cashflows[0].Schedule.Frequency.Every)
+					}
+				}
+			},
+		},
+		{
+			name: "metadata is preserved",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking"},
+				},
+				Income: map[string]config.Income{
+					"salary": {
+						Amount:  5000,
+						Account: "checking",
+						Meta: map[string]any{
+							"source": "employer",
+							"taxed":  true,
+						},
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				if cashflows[0].Metadata["source"] != "employer" {
+					t.Errorf("expected metadata source 'employer', got %v", cashflows[0].Metadata["source"])
+				}
+				if cashflows[0].Metadata["taxed"] != true {
+					t.Errorf("expected metadata taxed true, got %v", cashflows[0].Metadata["taxed"])
+				}
+			},
+		},
+		{
+			name: "negative amount should error",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking"},
+				},
+				Income: map[string]config.Income{
+					"salary": {Amount: -5000, Account: "checking"},
+				},
+			},
+			shouldError: true,
+		},
+		{
+			name: "unsupported income kind (derived)",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking"},
+				},
+				Income: map[string]config.Income{
+					"bonus": {
+						Kind:    "derived",
+						Amount:  1000,
+						Account: "checking",
+					},
+				},
+			},
+			shouldError: true,
+		},
+		{
+			name: "kind base is explicitly supported",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking"},
+				},
+				Income: map[string]config.Income{
+					"salary": {
+						Kind:    "base",
+						Amount:  5000,
+						Account: "checking",
+					},
+				},
+			},
+			wantCount: 1,
+		},
+		{
+			name: "empty kind defaults to base",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Accounts: map[string]config.Account{
+					"checking": {Type: "checking"},
+				},
+				Income: map[string]config.Income{
+					"salary": {
+						Amount:  5000,
+						Account: "checking",
+					},
+				},
+			},
+			wantCount: 1,
+		},
+	}
+
+	compiler := NewCompiler()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cashflows, err := compiler.compileIncome(tt.cfg)
+
+			if tt.shouldError && err == nil {
+				t.Errorf("expected error, got nil")
+				return
+			}
+			if !tt.shouldError && err != nil {
+				t.Errorf("unexpected error: %v", err)
+				return
+			}
+
+			if !tt.shouldError {
+				if len(cashflows) != tt.wantCount {
+					t.Errorf("expected %d cashflows, got %d", tt.wantCount, len(cashflows))
+				}
+
+				if tt.checkFn != nil {
+					tt.checkFn(t, cashflows)
+				}
+			}
+		})
+	}
+}
+
+func TestCompileDebts(t *testing.T) {
+	tests := []struct {
+		name        string
+		cfg         *config.Config
+		wantCount   int
+		checkFn     func(t *testing.T, cashflows []*Cashflow)
+		shouldError bool
+	}{
+		{
+			name: "empty debts map (valid)",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			wantCount: 0,
+		},
+		{
+			name: "single debt with fixed repayment",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Debts: map[string]config.Debt{
+					"car_loan": {
+						Label:   "Car Loan",
+						Account: "checking",
+						Repayment: config.Repayment{
+							Amount: config.RepaymentAmount{
+								Mode:  "fixed",
+								Value: 500,
+							},
+							Schedule: config.Schedule{
+								Kind:       "recurring",
+								StartMonth: "2024-01",
+								Frequency: &config.Frequency{
+									Unit:  "month",
+									Every: 1,
+								},
+							},
+						},
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				cf := cashflows[0]
+				if cf.ID != "debts.car_loan" {
+					t.Errorf("expected ID 'debts.car_loan', got %s", cf.ID)
+				}
+				if cf.Label != "Car Loan" {
+					t.Errorf("expected label 'Car Loan', got %s", cf.Label)
+				}
+				if cf.Kind != CashflowKindDebt {
+					t.Errorf("expected kind debt, got %s", cf.Kind)
+				}
+				if cf.Amount != 500 {
+					t.Errorf("expected amount 500, got %f", cf.Amount)
+				}
+				if cf.Account != "checking" {
+					t.Errorf("expected account 'checking', got %s", cf.Account)
+				}
+				if !reflect.DeepEqual(cf.CategoryPath, []string{"debts", "car_loan"}) {
+					t.Errorf("expected category path [debts car_loan], got %v", cf.CategoryPath)
+				}
+			},
+		},
+		{
+			name: "multiple debts",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Debts: map[string]config.Debt{
+					"car_loan": {
+						Account: "checking",
+						Repayment: config.Repayment{
+							Amount:   config.RepaymentAmount{Mode: "fixed", Value: 500},
+							Schedule: config.Schedule{Kind: "recurring", StartMonth: "2024-01"},
+						},
+					},
+					"student_loan": {
+						Account: "checking",
+						Repayment: config.Repayment{
+							Amount:   config.RepaymentAmount{Mode: "fixed", Value: 300},
+							Schedule: config.Schedule{Kind: "recurring", StartMonth: "2024-01"},
+						},
+					},
+				},
+			},
+			wantCount: 2,
+		},
+		{
+			name: "label defaults to id",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Debts: map[string]config.Debt{
+					"car_loan": {
+						Account: "checking",
+						Repayment: config.Repayment{
+							Amount:   config.RepaymentAmount{Mode: "fixed", Value: 500},
+							Schedule: config.Schedule{Kind: "recurring", StartMonth: "2024-01"},
+						},
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				if cashflows[0].Label != "car_loan" {
+					t.Errorf("expected label to default to 'car_loan', got %s", cashflows[0].Label)
+				}
+			},
+		},
+		{
+			name: "metadata is preserved",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Debts: map[string]config.Debt{
+					"car_loan": {
+						Account: "checking",
+						Meta: map[string]any{
+							"bank":     "Example Bank",
+							"interest": 5.5,
+						},
+						Repayment: config.Repayment{
+							Amount:   config.RepaymentAmount{Mode: "fixed", Value: 500},
+							Schedule: config.Schedule{Kind: "recurring", StartMonth: "2024-01"},
+						},
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				if cashflows[0].Metadata["bank"] != "Example Bank" {
+					t.Errorf("expected metadata bank 'Example Bank', got %v", cashflows[0].Metadata["bank"])
+				}
+				if cashflows[0].Metadata["interest"] != 5.5 {
+					t.Errorf("expected metadata interest 5.5, got %v", cashflows[0].Metadata["interest"])
+				}
+			},
+		},
+		{
+			name: "unsupported repayment mode (percentage)",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Debts: map[string]config.Debt{
+					"loan": {
+						Account: "checking",
+						Repayment: config.Repayment{
+							Amount:   config.RepaymentAmount{Mode: "percentage", Value: 10},
+							Schedule: config.Schedule{Kind: "recurring", StartMonth: "2024-01"},
+						},
+					},
+				},
+			},
+			shouldError: true,
+		},
+		{
+			name: "zero repayment amount should error",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Debts: map[string]config.Debt{
+					"loan": {
+						Account: "checking",
+						Repayment: config.Repayment{
+							Amount:   config.RepaymentAmount{Mode: "fixed", Value: 0},
+							Schedule: config.Schedule{Kind: "recurring", StartMonth: "2024-01"},
+						},
+					},
+				},
+			},
+			shouldError: true,
+		},
+		{
+			name: "negative repayment amount should error",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Debts: map[string]config.Debt{
+					"loan": {
+						Account: "checking",
+						Repayment: config.Repayment{
+							Amount:   config.RepaymentAmount{Mode: "fixed", Value: -100},
+							Schedule: config.Schedule{Kind: "recurring", StartMonth: "2024-01"},
+						},
+					},
+				},
+			},
+			shouldError: true,
+		},
+		{
+			name: "schedule is compiled correctly",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Debts: map[string]config.Debt{
+					"loan": {
+						Account: "checking",
+						Repayment: config.Repayment{
+							Amount: config.RepaymentAmount{Mode: "fixed", Value: 500},
+							Schedule: config.Schedule{
+								Kind:       "recurring",
+								StartMonth: "2024-06",
+								Frequency: &config.Frequency{
+									Unit:  "month",
+									Every: 1,
+								},
+							},
+						},
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				if cashflows[0].Schedule.Kind != ScheduleKindRecurring {
+					t.Errorf("expected recurring schedule, got %s", cashflows[0].Schedule.Kind)
+				}
+				expectedStart := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
+				if cashflows[0].Schedule.StartMonth != expectedStart {
+					t.Errorf("expected start month %v, got %v", expectedStart, cashflows[0].Schedule.StartMonth)
+				}
+			},
+		},
+	}
+
+	compiler := NewCompiler()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cashflows, err := compiler.compileDebts(tt.cfg)
+
+			if tt.shouldError && err == nil {
+				t.Errorf("expected error, got nil")
+				return
+			}
+			if !tt.shouldError && err != nil {
+				t.Errorf("unexpected error: %v", err)
+				return
+			}
+
+			if !tt.shouldError {
+				if len(cashflows) != tt.wantCount {
+					t.Errorf("expected %d cashflows, got %d", tt.wantCount, len(cashflows))
+				}
+
+				if tt.checkFn != nil {
+					tt.checkFn(t, cashflows)
+				}
+			}
+		})
+	}
+}
+
+func TestCompileInvestmentPolicy(t *testing.T) {
+	tests := []struct {
+		name        string
+		cfg         *config.Config
+		checkFn     func(t *testing.T, policy *InvestmentPolicy)
+		shouldError bool
+	}{
+		{
+			name: "disabled investment policy",
+			cfg: &config.Config{
+				ForcedInvestments: &config.ForcedInvestments{
+					Enabled: false,
+				},
+			},
+			checkFn: func(t *testing.T, policy *InvestmentPolicy) {
+				if policy != nil {
+					t.Error("expected nil policy for disabled investments")
+				}
+			},
+		},
+		{
+			name: "nil investment policy",
+			cfg:  &config.Config{},
+			checkFn: func(t *testing.T, policy *InvestmentPolicy) {
+				if policy != nil {
+					t.Error("expected nil policy when ForcedInvestments is nil")
+				}
+			},
+		},
+		{
+			name: "fixed amount mode",
+			cfg: &config.Config{
+				ForcedInvestments: &config.ForcedInvestments{
+					Enabled: true,
+					Frequency: config.Frequency{
+						Unit:  "month",
+						Every: 1,
+					},
+					Amount: config.InvestmentAmount{
+						Mode:  "fixed",
+						Value: 1000,
+					},
+				},
+			},
+			checkFn: func(t *testing.T, policy *InvestmentPolicy) {
+				if !policy.Enabled {
+					t.Error("expected policy to be enabled")
+				}
+				if policy.AmountMode != InvestmentAmountModeFixed {
+					t.Errorf("expected fixed amount mode, got %s", policy.AmountMode)
+				}
+				if policy.AmountValue != 1000 {
+					t.Errorf("expected amount value 1000, got %f", policy.AmountValue)
+				}
+			},
+		},
+		{
+			name: "percent_of amount mode",
+			cfg: &config.Config{
+				ForcedInvestments: &config.ForcedInvestments{
+					Enabled: true,
+					Frequency: config.Frequency{
+						Unit:  "month",
+						Every: 1,
+					},
+					Amount: config.InvestmentAmount{
+						Mode:      "percent_of",
+						Value:     20,
+						PercentOf: "income.salary",
+					},
+				},
+			},
+			checkFn: func(t *testing.T, policy *InvestmentPolicy) {
+				if policy.AmountMode != InvestmentAmountModePercentOf {
+					t.Errorf("expected percent_of amount mode, got %s", policy.AmountMode)
+				}
+				if policy.AmountValue != 20 {
+					t.Errorf("expected amount value 20, got %f", policy.AmountValue)
+				}
+				if policy.AmountRef != "income.salary" {
+					t.Errorf("expected amount ref 'income.salary', got %s", policy.AmountRef)
+				}
+			},
+		},
+		{
+			name: "monthly frequency",
+			cfg: &config.Config{
+				ForcedInvestments: &config.ForcedInvestments{
+					Enabled: true,
+					Frequency: config.Frequency{
+						Unit:  "month",
+						Every: 1,
+					},
+					Amount: config.InvestmentAmount{
+						Mode:  "fixed",
+						Value: 1000,
+					},
+				},
+			},
+			checkFn: func(t *testing.T, policy *InvestmentPolicy) {
+				if policy.Frequency.Unit != FrequencyUnitMonth {
+					t.Errorf("expected month frequency, got %s", policy.Frequency.Unit)
+				}
+				if policy.Frequency.Every != 1 {
+					t.Errorf("expected frequency every 1, got %d", policy.Frequency.Every)
+				}
+			},
+		},
+		{
+			name: "yearly frequency",
+			cfg: &config.Config{
+				ForcedInvestments: &config.ForcedInvestments{
+					Enabled: true,
+					Frequency: config.Frequency{
+						Unit:  "year",
+						Every: 1,
+					},
+					Amount: config.InvestmentAmount{
+						Mode:  "fixed",
+						Value: 12000,
+					},
+				},
+			},
+			checkFn: func(t *testing.T, policy *InvestmentPolicy) {
+				if policy.Frequency.Unit != FrequencyUnitYear {
+					t.Errorf("expected year frequency, got %s", policy.Frequency.Unit)
+				}
+			},
+		},
+		{
+			name: "unsupported frequency unit",
+			cfg: &config.Config{
+				ForcedInvestments: &config.ForcedInvestments{
+					Enabled: true,
+					Frequency: config.Frequency{
+						Unit:  "week",
+						Every: 1,
+					},
+					Amount: config.InvestmentAmount{
+						Mode:  "fixed",
+						Value: 100,
+					},
+				},
+			},
+			shouldError: true,
+		},
+		{
+			name: "unsupported amount mode",
+			cfg: &config.Config{
+				ForcedInvestments: &config.ForcedInvestments{
+					Enabled: true,
+					Frequency: config.Frequency{
+						Unit:  "month",
+						Every: 1,
+					},
+					Amount: config.InvestmentAmount{
+						Mode:  "dynamic",
+						Value: 100,
+					},
+				},
+			},
+			shouldError: true,
+		},
+		{
+			name: "trigger with >= operator",
+			cfg: &config.Config{
+				ForcedInvestments: &config.ForcedInvestments{
+					Enabled: true,
+					Frequency: config.Frequency{
+						Unit:  "month",
+						Every: 1,
+					},
+					Amount: config.InvestmentAmount{
+						Mode:  "fixed",
+						Value: 1000,
+					},
+					Trigger: &config.InvestmentTrigger{
+						Condition: config.TriggerCondition{
+							Account: "savings",
+							Op:      ">=",
+							Value:   10000,
+						},
+						TargetAccount: "investment",
+					},
+				},
+			},
+			checkFn: func(t *testing.T, policy *InvestmentPolicy) {
+				if policy.TriggerAccount != "savings" {
+					t.Errorf("expected trigger account 'savings', got %s", policy.TriggerAccount)
+				}
+				if policy.TriggerOp != ComparisonOpGTE {
+					t.Errorf("expected GTE operator, got %s", policy.TriggerOp)
+				}
+				if policy.TriggerValue != 10000 {
+					t.Errorf("expected trigger value 10000, got %f", policy.TriggerValue)
+				}
+				if policy.TargetAccount != "investment" {
+					t.Errorf("expected target account 'investment', got %s", policy.TargetAccount)
+				}
+			},
+		},
+		{
+			name: "trigger with all comparison operators",
+			cfg: &config.Config{
+				ForcedInvestments: &config.ForcedInvestments{
+					Enabled: true,
+					Frequency: config.Frequency{
+						Unit:  "month",
+						Every: 1,
+					},
+					Amount: config.InvestmentAmount{
+						Mode:  "fixed",
+						Value: 1000,
+					},
+					Trigger: &config.InvestmentTrigger{
+						Condition: config.TriggerCondition{
+							Account: "checking",
+							Op:      "<=",
+							Value:   1000,
+						},
+						TargetAccount: "savings",
+					},
+				},
+			},
+			checkFn: func(t *testing.T, policy *InvestmentPolicy) {
+				if policy.TriggerOp != ComparisonOpLTE {
+					t.Errorf("expected LTE operator, got %s", policy.TriggerOp)
+				}
+			},
+		},
+		{
+			name: "unsupported trigger operator",
+			cfg: &config.Config{
+				ForcedInvestments: &config.ForcedInvestments{
+					Enabled: true,
+					Frequency: config.Frequency{
+						Unit:  "month",
+						Every: 1,
+					},
+					Amount: config.InvestmentAmount{
+						Mode:  "fixed",
+						Value: 1000,
+					},
+					Trigger: &config.InvestmentTrigger{
+						Condition: config.TriggerCondition{
+							Account: "checking",
+							Op:      "!=",
+							Value:   1000,
+						},
+						TargetAccount: "savings",
+					},
+				},
+			},
+			shouldError: true,
+		},
+	}
+
+	compiler := NewCompiler()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			policy, err := compiler.compileInvestmentPolicy(tt.cfg)
+
+			if tt.shouldError && err == nil {
+				t.Errorf("expected error, got nil")
+				return
+			}
+			if !tt.shouldError && err != nil {
+				t.Errorf("unexpected error: %v", err)
+				return
+			}
+
+			if !tt.shouldError && tt.checkFn != nil {
+				tt.checkFn(t, policy)
+			}
+		})
+	}
+}
+
+func TestCompileSchedule(t *testing.T) {
+	tests := []struct {
+		name        string
+		cfg         *config.Config
+		schedule    *config.Schedule
+		checkFn     func(t *testing.T, schedule RecurrenceSchedule)
+		shouldError bool
+	}{
+		{
+			name: "nil schedule defaults to monthly recurring",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			schedule: nil,
+			checkFn: func(t *testing.T, schedule RecurrenceSchedule) {
+				if schedule.Kind != ScheduleKindRecurring {
+					t.Errorf("expected recurring schedule, got %s", schedule.Kind)
+				}
+				if schedule.Frequency == nil {
+					t.Error("expected frequency to be set")
+				} else {
+					if schedule.Frequency.Unit != FrequencyUnitMonth {
+						t.Errorf("expected month unit, got %s", schedule.Frequency.Unit)
+					}
+					if schedule.Frequency.Every != 1 {
+						t.Errorf("expected every 1, got %d", schedule.Frequency.Every)
+					}
+				}
+				expectedStart := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+				if schedule.StartMonth != expectedStart {
+					t.Errorf("expected start month %v, got %v", expectedStart, schedule.StartMonth)
+				}
+			},
+		},
+		{
+			name: "recurring schedule with explicit frequency",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			schedule: &config.Schedule{
+				Kind: "recurring",
+				Frequency: &config.Frequency{
+					Unit:  "month",
+					Every: 3,
+				},
+				StartMonth: "2024-02",
+			},
+			checkFn: func(t *testing.T, schedule RecurrenceSchedule) {
+				if schedule.Kind != ScheduleKindRecurring {
+					t.Errorf("expected recurring schedule, got %s", schedule.Kind)
+				}
+				if schedule.Frequency.Every != 3 {
+					t.Errorf("expected every 3, got %d", schedule.Frequency.Every)
+				}
+				expectedStart := time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)
+				if schedule.StartMonth != expectedStart {
+					t.Errorf("expected start month %v, got %v", expectedStart, schedule.StartMonth)
+				}
+			},
+		},
+		{
+			name: "once schedule",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			schedule: &config.Schedule{
+				Kind:       "once",
+				StartMonth: "2024-06",
+			},
+			checkFn: func(t *testing.T, schedule RecurrenceSchedule) {
+				if schedule.Kind != ScheduleKindOnce {
+					t.Errorf("expected once schedule, got %s", schedule.Kind)
+				}
+				expectedStart := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
+				if schedule.StartMonth != expectedStart {
+					t.Errorf("expected start month %v, got %v", expectedStart, schedule.StartMonth)
+				}
+			},
+		},
+		{
+			name: "parcelado schedule",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			schedule: &config.Schedule{
+				Kind:       "parcelado",
+				Count:      12,
+				StartMonth: "2024-01",
+				Frequency: &config.Frequency{
+					Unit:  "month",
+					Every: 1,
+				},
+			},
+			checkFn: func(t *testing.T, schedule RecurrenceSchedule) {
+				if schedule.Kind != ScheduleKindParcelado {
+					t.Errorf("expected parcelado schedule, got %s", schedule.Kind)
+				}
+				if schedule.Count != 12 {
+					t.Errorf("expected count 12, got %d", schedule.Count)
+				}
+			},
+		},
+		{
+			name: "unsupported schedule kind",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			schedule: &config.Schedule{
+				Kind: "custom",
+			},
+			shouldError: true,
+		},
+		{
+			name: "negative frequency every should error",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			schedule: &config.Schedule{
+				Kind: "recurring",
+				Frequency: &config.Frequency{
+					Unit:  "month",
+					Every: 0,
+				},
+			},
+			shouldError: true,
+		},
+		{
+			name: "yearly frequency",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			schedule: &config.Schedule{
+				Kind: "recurring",
+				Frequency: &config.Frequency{
+					Unit:  "year",
+					Every: 1,
+				},
+			},
+			checkFn: func(t *testing.T, schedule RecurrenceSchedule) {
+				if schedule.Frequency.Unit != FrequencyUnitYear {
+					t.Errorf("expected year unit, got %s", schedule.Frequency.Unit)
+				}
+			},
+		},
+		{
+			name: "unsupported frequency unit",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			schedule: &config.Schedule{
+				Kind: "recurring",
+				Frequency: &config.Frequency{
+					Unit:  "week",
+					Every: 1,
+				},
+			},
+			shouldError: true,
+		},
+		{
+			name: "end month is set",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			schedule: &config.Schedule{
+				Kind:       "recurring",
+				StartMonth: "2024-01",
+				EndMonth:   "2024-12",
+				Frequency: &config.Frequency{
+					Unit:  "month",
+					Every: 1,
+				},
+			},
+			checkFn: func(t *testing.T, schedule RecurrenceSchedule) {
+				if schedule.EndMonth == nil {
+					t.Error("expected end month to be set")
+				} else {
+					expectedEnd := time.Date(2024, 12, 1, 0, 0, 0, 0, time.UTC)
+					if *schedule.EndMonth != expectedEnd {
+						t.Errorf("expected end month %v, got %v", expectedEnd, *schedule.EndMonth)
+					}
+				}
+			},
+		},
+		{
+			name: "triggered by event",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			schedule: &config.Schedule{
+				Kind: "once",
+				TriggeredBy: &config.Trigger{
+					Event:        "birthday",
+					OffsetMonths: 2,
+				},
+			},
+			checkFn: func(t *testing.T, schedule RecurrenceSchedule) {
+				if schedule.TriggeredBy == nil {
+					t.Error("expected triggeredBy to be set")
+				} else {
+					if *schedule.TriggeredBy != "birthday" {
+						t.Errorf("expected triggeredBy 'birthday', got %s", *schedule.TriggeredBy)
+					}
+				}
+				if schedule.OffsetMonths != 2 {
+					t.Errorf("expected offset 2, got %d", schedule.OffsetMonths)
+				}
+			},
+		},
+		{
+			name: "default start month from config",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2025-06"},
+			},
+			schedule: &config.Schedule{
+				Kind: "recurring",
+				Frequency: &config.Frequency{
+					Unit:  "month",
+					Every: 1,
+				},
+			},
+			checkFn: func(t *testing.T, schedule RecurrenceSchedule) {
+				expectedStart := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+				if schedule.StartMonth != expectedStart {
+					t.Errorf("expected start month %v, got %v", expectedStart, schedule.StartMonth)
+				}
+			},
+		},
+		{
+			name: "recurring with no frequency defaults to monthly",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+			},
+			schedule: &config.Schedule{
+				Kind:       "recurring",
+				StartMonth: "2024-01",
+			},
+			checkFn: func(t *testing.T, schedule RecurrenceSchedule) {
+				if schedule.Frequency == nil {
+					t.Error("expected frequency to be set")
+				} else {
+					if schedule.Frequency.Unit != FrequencyUnitMonth {
+						t.Errorf("expected month unit, got %s", schedule.Frequency.Unit)
+					}
+					if schedule.Frequency.Every != 1 {
+						t.Errorf("expected every 1, got %d", schedule.Frequency.Every)
+					}
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			schedule, err := compileSchedule(tt.cfg, tt.schedule)
+
+			if tt.shouldError && err == nil {
+				t.Errorf("expected error, got nil")
+				return
+			}
+			if !tt.shouldError && err != nil {
+				t.Errorf("unexpected error: %v", err)
+				return
+			}
+
+			if !tt.shouldError && tt.checkFn != nil {
+				tt.checkFn(t, schedule)
+			}
+		})
+	}
 }

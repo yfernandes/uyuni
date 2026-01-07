@@ -54,7 +54,7 @@ func (c *Compiler) Compile(cfg *config.Config) (*Model, error) {
 	cashflows = append(cashflows, incomeCashflows...)
 
 	// Flatten expenses
-	expenseCashflows, err := c.flattenExpenses(cfg, cfg.Expenses, []string{"expenses"})
+	expenseCashflows, err := c.flattenExpenses(cfg, cfg.Expenses, []string{"expenses"}, 1)
 	if err != nil {
 		return nil, fmt.Errorf("failed to flatten expenses: %w", err)
 	}
@@ -70,7 +70,7 @@ func (c *Compiler) Compile(cfg *config.Config) (*Model, error) {
 	// 5. Flatten and compile purchases with effective priorities
 	var purchases []*Purchase
 	if cfg.Purchases.Items != nil {
-		purchases, err = c.flattenPurchases(cfg.Purchases.Items, cfg.Purchases.Defaults, []string{"purchases"}, 0)
+		purchases, err = c.flattenPurchases(cfg, cfg.Purchases.Items, cfg.Purchases.Defaults, []string{"purchases"}, 0, 1)
 		if err != nil {
 			return nil, fmt.Errorf("failed to flatten purchases: %w", err)
 		}
@@ -93,6 +93,7 @@ func (c *Compiler) Compile(cfg *config.Config) (*Model, error) {
 			HorizonMonths: cfg.General.HorizonMonths,
 			Locale:        cfg.General.Locale,
 			FXRates:       cfg.General.FX,
+			PriorityOrder: cfg.Purchases.Defaults.PriorityOrder,
 		},
 		Accounts:    accounts,
 		Events:      events,
@@ -105,11 +106,19 @@ func (c *Compiler) Compile(cfg *config.Config) (*Model, error) {
 }
 
 // flattenExpenses recursively flattens the expense tree into a list of cashflows
-func (c *Compiler) flattenExpenses(cfg *config.Config, expenses map[string]config.ExpenseNode, parentPath []string) ([]*Cashflow, error) {
+func (c *Compiler) flattenExpenses(cfg *config.Config, expenses map[string]config.ExpenseNode, parentPath []string, quantityMultiplier int) ([]*Cashflow, error) {
 	var cashflows []*Cashflow
 
 	for key, node := range expenses {
 		currentPath := append(parentPath, key)
+		
+		// Calculate effective quantity for this node
+		nodeQty := node.Quantity
+		if nodeQty < 1 {
+			nodeQty = 1
+		}
+		effectiveQty := quantityMultiplier * nodeQty
+
 		hasChildren := len(node.Children) > 0
 		hasCost := node.Cost != 0
 
@@ -118,7 +127,7 @@ func (c *Compiler) flattenExpenses(cfg *config.Config, expenses map[string]confi
 		}
 
 		if hasChildren {
-			children, err := c.flattenExpenses(cfg, node.Children, currentPath)
+			children, err := c.flattenExpenses(cfg, node.Children, currentPath, effectiveQty)
 			if err != nil {
 				return nil, err
 			}
@@ -144,7 +153,7 @@ func (c *Compiler) flattenExpenses(cfg *config.Config, expenses map[string]confi
 				ID:           strings.Join(currentPath, "."),
 				Label:        firstNonEmpty(node.Label, key),
 				Kind:         CashflowKindExpense,
-				Amount:       node.Cost,
+				Amount:       node.Cost * float64(effectiveQty),
 				Account:      account,
 				CategoryPath: append([]string(nil), currentPath...),
 				Schedule:     schedule,
@@ -157,7 +166,7 @@ func (c *Compiler) flattenExpenses(cfg *config.Config, expenses map[string]confi
 }
 
 // flattenPurchases recursively flattens the purchase tree and computes effective priorities
-func (c *Compiler) flattenPurchases(purchases map[string]config.PurchaseNode, defaults config.PurchaseDefaults, parentPath []string, parentPriority int) ([]*Purchase, error) {
+func (c *Compiler) flattenPurchases(cfg *config.Config, purchases map[string]config.PurchaseNode, defaults config.PurchaseDefaults, parentPath []string, parentPriority int, quantityMultiplier int) ([]*Purchase, error) {
 	var result []*Purchase
 
 	for key, node := range purchases {
@@ -168,6 +177,13 @@ func (c *Compiler) flattenPurchases(purchases map[string]config.PurchaseNode, de
 
 		// Build the category path for this node
 		currentPath := append(parentPath, key)
+
+		// Calculate effective quantity
+		nodeQty := node.Quantity
+		if nodeQty < 1 {
+			nodeQty = 1
+		}
+		effectiveQty := quantityMultiplier * nodeQty
 
 		// Determine the node's priority
 		var nodePriority *config.Priority
@@ -182,8 +198,13 @@ func (c *Compiler) flattenPurchases(purchases map[string]config.PurchaseNode, de
 		} else if node.Priority != nil {
 			// 2. Use explicit Priority field
 			nodePriority = node.Priority
+		} else if defaults.Priority.Mode != "" {
+			// 3. Use default priority if set
+			// Use a copy to avoid modifying the default
+			p := defaults.Priority
+			nodePriority = &p
 		} else {
-			// 3. Default: inherit parent priority (relative 0)
+			// 4. Default: inherit parent priority (relative 0)
 			nodePriority = &config.Priority{
 				Level: 0,
 				Mode:  "relative",
@@ -200,9 +221,21 @@ func (c *Compiler) flattenPurchases(purchases map[string]config.PurchaseNode, de
 			effectivePriority = parentPriority + nodePriority.Level
 		}
 
+		// Apply default schedule if missing
+		schedule := node.Schedule
+		if schedule == nil {
+			schedule = node.Frequency // Alias
+		}
+		if schedule == nil && defaults.Frequency.Kind != "" {
+			// Use default frequency
+			// Copy to avoid modification
+			s := defaults.Frequency
+			schedule = &s
+		}
+
 		// If the node has children, recurse
 		if len(node.Children) > 0 {
-			childPurchases, err := c.flattenPurchases(node.Children, defaults, currentPath, effectivePriority)
+			childPurchases, err := c.flattenPurchases(cfg, node.Children, defaults, currentPath, effectivePriority, effectiveQty)
 			if err != nil {
 				return nil, err
 			}
@@ -217,13 +250,20 @@ func (c *Compiler) flattenPurchases(purchases map[string]config.PurchaseNode, de
 			}
 
 			// Create the Purchase object
+			// Compile the schedule
+			compiledSchedule, err := compileSchedule(cfg, schedule)
+			if err != nil {
+				return nil, fmt.Errorf("purchase item %q: invalid schedule: %w", strings.Join(currentPath, "."), err)
+			}
+
 			purchase := &Purchase{
 				ID:                "purchases." + strings.Join(currentPath, "."),
 				Label:             key,
-				Cost:              node.Cost,
+				Cost:              node.Cost * float64(effectiveQty),
 				Account:           node.Account,
 				CategoryPath:      currentPath,
 				EffectivePriority: effectivePriority,
+				Schedule:          compiledSchedule,
 				Metadata:          node.Meta,
 			}
 
@@ -534,15 +574,25 @@ func (c *Compiler) compileDebts(cfg *config.Config) ([]*Cashflow, error) {
 			return nil, fmt.Errorf("debt '%s' repayment amount must be positive", id)
 		}
 
+		var interestRate float64
+		var interestPeriod string
+		if debt.Interest != nil {
+			interestRate = debt.Interest.Rate
+			interestPeriod = debt.Interest.Period
+		}
+
 		cashflows = append(cashflows, &Cashflow{
-			ID:           "debts." + id,
-			Label:        firstNonEmpty(debt.Label, id),
-			Kind:         CashflowKindDebt,
-			Amount:       amount,
-			Account:      debt.Account,
-			CategoryPath: []string{"debts", id},
-			Schedule:     schedule,
-			Metadata:     debt.Meta,
+			ID:             "debts." + id,
+			Label:          firstNonEmpty(debt.Label, id),
+			Kind:           CashflowKindDebt,
+			Amount:         amount,
+			Account:        debt.Account,
+			CategoryPath:   []string{"debts", id},
+			Schedule:       schedule,
+			Metadata:       debt.Meta,
+			Principal:      debt.Principal,
+			InterestRate:   interestRate,
+			InterestPeriod: interestPeriod,
 		})
 	}
 

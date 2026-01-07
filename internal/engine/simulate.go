@@ -50,6 +50,14 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 		balances[id] = acc.StartBalance
 	}
 
+	// Initialize debt principals
+	debtPrincipals := make(map[string]float64)
+	for _, cf := range model.Cashflows {
+		if cf.Kind == domain.CashflowKindDebt {
+			debtPrincipals[cf.ID] = cf.Principal
+		}
+	}
+
 	// 2. Simulate month by month
 	months := make([]*MonthResult, 0, horizonMonths)
 	totalIncome := 0.0
@@ -95,9 +103,47 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 					monthResult.Expenses += cf.Amount
 					totalExpenses += cf.Amount
 				case domain.CashflowKindDebt:
-					balances[cf.Account] -= cf.Amount // Debts reduce balance
-					monthResult.Debts += cf.Amount
-					totalDebts += cf.Amount
+					// Check if debt is already paid off
+					principal := debtPrincipals[cf.ID]
+					if principal <= 0 && cf.Principal > 0 { // Only skip if it started with principal
+						continue
+					}
+
+					// Calculate interest for this month
+					interest := 0.0
+					if principal > 0 {
+						rate := cf.InterestRate / 100.0
+						if cf.InterestPeriod == "year" {
+							rate = rate / 12.0
+						}
+						interest = principal * rate
+					}
+
+					// Calculate total payment required to clear debt
+					totalDue := principal + interest
+					
+					// Determine actual payment
+					payment := cf.Amount
+					if payment > totalDue {
+						payment = totalDue
+					}
+
+					// Apply payment
+					interestPayment := interest
+					if payment < interest {
+						interestPayment = payment
+					}
+					principalPayment := payment - interestPayment
+					
+					debtPrincipals[cf.ID] -= principalPayment
+					
+					// Update balances
+					balances[cf.Account] -= payment
+					monthResult.Debts += payment
+					totalDebts += payment
+					
+					// Update detail amount to reflect actual payment
+					detail.Amount = payment
 				}
 			}
 		}
@@ -131,7 +177,7 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 	}
 
 	// 3. Schedule purchases based on priority and available cash
-	scheduledPurchases := e.schedulePurchases(model.Purchases, months, balances)
+	scheduledPurchases := e.schedulePurchases(model.Purchases, months, balances, model.Config.PriorityOrder)
 
 	// 4. Apply scheduled purchases to month balances
 	for _, sp := range scheduledPurchases {
@@ -368,15 +414,15 @@ func (e *Engine) evaluateInvestment(policy *domain.InvestmentPolicy, monthIndex 
 }
 
 // schedulePurchases determines when each purchase can be afforded
-func (e *Engine) schedulePurchases(purchases []*domain.Purchase, months []*MonthResult, finalBalances map[string]float64) []*ScheduledPurchase {
+func (e *Engine) schedulePurchases(purchases []*domain.Purchase, months []*MonthResult, finalBalances map[string]float64, priorityOrder string) []*ScheduledPurchase {
 	if len(purchases) == 0 {
 		return nil
 	}
 
-	// Sort purchases by effective priority (ascending = higher priority first)
+	// Sort purchases by effective priority
 	sortedPurchases := make([]*domain.Purchase, len(purchases))
 	copy(sortedPurchases, purchases)
-	sortByPriority(sortedPurchases)
+	sortByPriority(sortedPurchases, priorityOrder)
 
 	scheduled := make([]*ScheduledPurchase, 0, len(purchases))
 
@@ -454,9 +500,13 @@ func monthDiff(from, to time.Time) int {
 	return years*12 + months
 }
 
-// sortByPriority sorts purchases by effective priority (ascending = higher priority first)
-func sortByPriority(purchases []*domain.Purchase) {
+// sortByPriority sorts purchases by effective priority
+func sortByPriority(purchases []*domain.Purchase, order string) {
 	sort.Slice(purchases, func(i, j int) bool {
+		if order == "desc" {
+			return purchases[i].EffectivePriority > purchases[j].EffectivePriority
+		}
+		// Default to ascending
 		return purchases[i].EffectivePriority < purchases[j].EffectivePriority
 	})
 }

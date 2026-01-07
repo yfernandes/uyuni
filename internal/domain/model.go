@@ -20,6 +20,7 @@ type ModelConfig struct {
 	HorizonMonths int
 	Locale        string
 	FXRates       map[string]float64
+	PriorityOrder string // "asc" or "desc"
 }
 
 // Account represents a financial account or bucket
@@ -61,6 +62,10 @@ type Cashflow struct {
 	CategoryPath []string
 	Schedule     RecurrenceSchedule
 	Metadata     map[string]interface{}
+	// Debt specific fields
+	Principal      float64
+	InterestRate   float64
+	InterestPeriod string // "year" or "month"
 }
 
 // CashflowKind represents the type of cashflow
