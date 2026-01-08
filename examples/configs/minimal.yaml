@@ -1,67 +1,119 @@
 version: "0.1"
-
 general:
-  user: "Example User"
-  base_currency: "BRL"
-  start_month: "2025-01"
-  horizon_months: 16
-  locale: "en-US"
-
+    user: Yago
+    base_currency: BRL
+    start_month: 2026-01
+    horizon_months: 24
+    locale: en-US
 accounts:
-  checking:
-    label: "Main Checking Account"
-    type: "checking"
-    start_balance: 0
-
+    checking:
+        label: Main Checking Account
+        type: checking
+        start_balance: 1100
+    savings:
+        label: Emergency Fund
+        type: savings
+        start_balance: 5000
+events:
+    another-event:
+        label: Another Label
+        month: 2025-03
 income:
-  salary:
-    label: "Monthly Salary"
-    kind: "base"
-    account: "checking"
-    amount: 5000.0
-    schedule:
-      kind: "recurring"
-      frequency:
-        unit: "month"
-        every: 1
-
+    salary:
+        label: Monthly Salary
+        kind: base
+        account: checking
+        amount: 5000
+debts:
+    car_loan:
+        label: Car Financing
+        principal: 20000
+        account: checking
+        repayment:
+            schedule:
+                kind: recurring
+                frequency:
+                    unit: month
+                    every: 1
+                count: 12
+            amount:
+                mode: fixed
+                value: 850
 expenses:
-  rent:
-    label: "Rent"
-    cost: 1500.0
-    schedule:
-      kind: "recurring"
-      frequency:
-        unit: "month"
-        every: 1
-
-  groceries:
-    label: "Groceries"
-    cost: 800.0
-  cleaning_supplies:
-    label: "Cleaning Supplies"
-    cost: 150.0
-    schedule:
-      kind: "recurring"
-      unit: "month"
-      every: 2
-      start_month: "@now"
-
+    housing:
+        quantity: 1
+        rent:
+            label: Rent
+            cost: 1500
+            quantity: 1
+        utilities:
+            label: Electricity & Water
+            cost: 250
+            quantity: 1
+    lifestyle:
+        quantity: 1
+        groceries:
+            label: Groceries
+            cost: 800
+            quantity: 1
+        gym:
+            label: Annual Gym Membership
+            cost: 1200
+            quantity: 1
+            schedule:
+                kind: recurring
+                frequency:
+                    unit: year
+                    every: 1
+                start_month: 2025-02
 purchases:
-  defaults:
+    defaults:
+        frequency:
+            kind: once
+        priority:
+            level: 0
+            mode: absolute
+        priority_order: asc
+    gadgets:
+        quantity: 1
+        laptop:
+            priority:
+                level: 1
+                mode: absolute
+            cost: 4500
+            quantity: 1
+            account: savings
+        mouse:
+            label: mouse
+            priority:
+                level: 1
+                mode: absolute
+            $P: 1
+            cost: 150.01
+            quantity: 1
+            account: checking
+    travel:
+        quantity: 1
+        summer_trip:
+            label: Summer Vacation
+            priority:
+                level: 10
+                mode: absolute
+            cost: 3000
+            quantity: 1
+            account: savings
+            planned_month: 2025-07
+forced_investments:
+    enabled: true
     frequency:
-      kind: "once"
-    priority:
-      mode: "absolute"
-      level: 0
-    priority_order: "asc"
-
-  laptop:
-    cost: 2000.0
-    priority: 0
-    account: "checking" # Add this
-
-  phone:
-    cost: 1000.0
-    priority: 1
-    account: "checking" # Add this
+        unit: month
+        every: 1
+    amount:
+        mode: fixed
+        value: 500
+    trigger:
+        condition:
+            account: checking
+            op: '>='
+            value: 2000
+        target_account: savings
