@@ -66,6 +66,10 @@ func (m Model) View() string {
 				if m.expensesScreen != nil {
 					content = m.expensesScreen.View()
 				}
+			case screens.SubsectionPurchases:
+				if m.configPurchasesScreen != nil {
+					content = m.configPurchasesScreen.View()
+				}
 			case screens.SubsectionDebts:
 				if m.debtsScreen != nil {
 					content = m.debtsScreen.View()
@@ -131,6 +135,11 @@ func (m Model) View() string {
 		return m.renderExpenseModal(view)
 	}
 
+	// Show purchase config modal if open
+	if m.configPurchaseModalOpen {
+		return m.renderConfigPurchaseModal(view)
+	}
+
 	// Show debt modal if open
 	if m.debtModalOpen {
 		return m.renderDebtModal(view)
@@ -170,7 +179,7 @@ func (m Model) renderFooter() string {
 			subsection := m.configScreen.GetSubsection()
 			if subsection == screens.SubsectionGeneral {
 				hints = "e: edit | Esc: back"
-			} else if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome || subsection == screens.SubsectionExpenses || subsection == screens.SubsectionDebts || subsection == screens.SubsectionPlugins {
+			} else if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome || subsection == screens.SubsectionExpenses || subsection == screens.SubsectionPurchases || subsection == screens.SubsectionDebts || subsection == screens.SubsectionPlugins {
 				hints = "a: add | e: edit | d: delete | j/k: navigate | Esc: back"
 			} else {
 				hints = "1-0: select subsection | j/k: navigate | Enter: select | Tab: switch view | q: quit"
@@ -292,6 +301,20 @@ func (m Model) renderIncomeModal(background string) string {
 // renderExpenseModal renders the expense modal as an overlay
 func (m Model) renderExpenseModal(background string) string {
 	modalView := m.expenseModal.View()
+	return lipgloss.Place(
+		m.windowWidth,
+		m.windowHeight,
+		lipgloss.Center,
+		lipgloss.Center,
+		modalView,
+		lipgloss.WithWhitespaceChars("░"),
+		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
+	)
+}
+
+// renderConfigPurchaseModal renders the purchase config modal as an overlay
+func (m Model) renderConfigPurchaseModal(background string) string {
+	modalView := m.configPurchaseModal.View()
 	return lipgloss.Place(
 		m.windowWidth,
 		m.windowHeight,

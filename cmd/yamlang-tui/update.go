@@ -101,6 +101,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.eventsScreen = screens.NewEventsScreen(m.config, msg.Width, msg.Height)
 			m.incomeScreen = screens.NewIncomeScreen(m.config, msg.Width, msg.Height)
 			m.expensesScreen = screens.NewExpensesScreen(m.config, msg.Width, msg.Height)
+			m.configPurchasesScreen = screens.NewConfigPurchasesScreen(m.config, msg.Width, msg.Height)
 			m.debtsScreen = screens.NewDebtsScreen(m.config, msg.Width, msg.Height)
 			m.pluginsScreen = screens.NewPluginsScreen(m.config, msg.Width, msg.Height)
 
@@ -131,6 +132,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.expensesScreen != nil {
 				m.expensesScreen.SetSize(msg.Width, msg.Height)
+			}
+			if m.configPurchasesScreen != nil {
+				m.configPurchasesScreen.SetSize(msg.Width, msg.Height)
 			}
 			if m.debtsScreen != nil {
 				m.debtsScreen.SetSize(msg.Width, msg.Height)
@@ -206,6 +210,8 @@ func (m Model) updateCurrentScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 				return m.updateIncomeScreen(msg)
 			case screens.SubsectionExpenses:
 				return m.updateExpensesScreen(msg)
+			case screens.SubsectionPurchases:
+				return m.updateConfigPurchasesScreen(msg)
 			case screens.SubsectionDebts:
 				return m.updateDebtsScreen(msg)
 			case screens.SubsectionPlugins:
@@ -951,6 +957,198 @@ func (m Model) updateExpenseModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.expenseModal, cmd = m.expenseModal.Update(msg)
 	return m, cmd
+}
+
+func (m Model) updateConfigPurchasesScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
+	// Handle modal if open
+	if m.configPurchaseModalOpen {
+		return m.updateConfigPurchaseModal(msg)
+	}
+
+	// Handle screen keys
+	switch msg.String() {
+	case "esc":
+		m.configScreen.ClearSubsection()
+		return m, nil
+
+	case "a":
+		// Open create modal
+		m.configPurchaseModalOpen = true
+		m.configPurchaseModal = components.NewPurchaseConfigModal(
+			components.ModalCreate,
+			nil,
+			"",
+			m.windowWidth,
+			m.windowHeight,
+		)
+		return m, m.configPurchaseModal.Init()
+
+	case "e":
+		// Open edit modal
+		selectedID := m.configPurchasesScreen.GetSelectedID()
+		if selectedID != "" {
+			if purchase := getPurchaseFromConfig(m.config.Purchases.Items, selectedID); purchase != nil {
+				m.configPurchaseModalOpen = true
+				m.configPurchaseModal = components.NewPurchaseConfigModal(
+					components.ModalEdit,
+					purchase,
+					selectedID,
+					m.windowWidth,
+					m.windowHeight,
+				)
+				return m, m.configPurchaseModal.Init()
+			}
+		}
+
+	case "d":
+		// Delete
+		selectedID := m.configPurchasesScreen.GetSelectedID()
+		if selectedID != "" {
+			deletePurchaseFromConfig(m.config.Purchases.Items, selectedID)
+
+			// Save and re-simulate
+			if err := config.Save(m.config, m.configPath); err != nil {
+				m.err = fmt.Errorf("failed to save: %w", err)
+				return m, nil
+			}
+
+			// Update screen data
+			m.configPurchasesScreen.UpdateData(m.config)
+
+			m.loading = true
+			return m, runSimulation(m.config)
+		}
+	}
+
+	// Delegate to screen
+	var cmd tea.Cmd
+	var screenModel tea.Model
+	screenModel, cmd = m.configPurchasesScreen.Update(msg)
+	m.configPurchasesScreen = screenModel.(*screens.ConfigPurchasesScreen)
+	return m, cmd
+}
+
+func (m Model) updateConfigPurchaseModal(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.configPurchaseModalOpen = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate
+		if err := m.configPurchaseModal.Validate(); err != nil {
+			m.configPurchaseModal.SetError(err)
+			return m, nil
+		}
+
+		// Get values
+		purchaseID, purchase, err := m.configPurchaseModal.GetValues()
+		if err != nil {
+			m.configPurchaseModal.SetError(err)
+			return m, nil
+		}
+
+		// Check for duplicate ID if creating
+		if m.configPurchaseModal.GetMode() == components.ModalCreate {
+			if getPurchaseFromConfig(m.config.Purchases.Items, purchaseID) != nil {
+				m.configPurchaseModal.SetError(fmt.Errorf("purchase '%s' already exists", purchaseID))
+				return m, nil
+			}
+		} else {
+			// If renaming (ID changed), delete old one first
+			originalID := m.configPurchaseModal.GetItemID()
+			if originalID != purchaseID {
+				if getPurchaseFromConfig(m.config.Purchases.Items, purchaseID) != nil {
+					m.configPurchaseModal.SetError(fmt.Errorf("purchase '%s' already exists", purchaseID))
+					return m, nil
+				}
+				deletePurchaseFromConfig(m.config.Purchases.Items, originalID)
+			}
+		}
+
+		// Update config
+		if m.config.Purchases.Items == nil {
+			m.config.Purchases.Items = make(map[string]config.PurchaseNode)
+		}
+		setPurchaseInConfig(m.config.Purchases.Items, purchaseID, purchase)
+
+		// Save to YAML
+		if err := config.Save(m.config, m.configPath); err != nil {
+			m.configPurchaseModal.SetError(fmt.Errorf("failed to save: %w", err))
+			return m, nil
+		}
+
+		// Close modal
+		m.configPurchaseModalOpen = false
+		m.err = nil
+
+		// Update screen data
+		m.configPurchasesScreen.UpdateData(m.config)
+
+		// Re-simulate
+		m.loading = true
+		return m, runSimulation(m.config)
+	}
+
+	// Delegate to modal
+	var cmd tea.Cmd
+	m.configPurchaseModal, cmd = m.configPurchaseModal.Update(msg)
+	return m, cmd
+}
+
+// Helpers for Purchase Tree Traversal
+
+func getPurchaseFromConfig(items map[string]config.PurchaseNode, id string) *config.PurchaseNode {
+	parts := strings.Split(id, ".")
+	current := items
+	for i := 0; i < len(parts)-1; i++ {
+		if node, ok := current[parts[i]]; ok {
+			current = node.Children
+		} else {
+			return nil
+		}
+	}
+	if node, ok := current[parts[len(parts)-1]]; ok {
+		return &node
+	}
+	return nil
+}
+
+func setPurchaseInConfig(items map[string]config.PurchaseNode, id string, purchase config.PurchaseNode) {
+	parts := strings.Split(id, ".")
+	current := items
+	for i := 0; i < len(parts)-1; i++ {
+		part := parts[i]
+		node, exists := current[part]
+		if !exists {
+			node = config.PurchaseNode{Children: make(map[string]config.PurchaseNode)}
+		}
+		if node.Children == nil {
+			node.Children = make(map[string]config.PurchaseNode)
+		}
+		current[part] = node
+		current = node.Children
+	}
+	
+	finalKey := parts[len(parts)-1]
+	if existing, exists := current[finalKey]; exists {
+		purchase.Children = existing.Children
+	}
+	current[finalKey] = purchase
+}
+
+func deletePurchaseFromConfig(items map[string]config.PurchaseNode, id string) {
+	parts := strings.Split(id, ".")
+	current := items
+	for i := 0; i < len(parts)-1; i++ {
+		if node, ok := current[parts[i]]; ok {
+			current = node.Children
+		} else {
+			return
+		}
+	}
+	delete(current, parts[len(parts)-1])
 }
 
 // Helpers for Expense Tree Traversal

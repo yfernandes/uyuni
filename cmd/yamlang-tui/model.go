@@ -65,6 +65,11 @@ type Model struct {
 	expenseModalOpen bool
 	expenseModal     components.ExpenseModalModel
 
+	// Purchases subsection (Config)
+	configPurchasesScreen   *screens.ConfigPurchasesScreen
+	configPurchaseModalOpen bool
+	configPurchaseModal     components.PurchaseConfigModalModel
+
 	// Debts subsection
 	debtsScreen   *screens.DebtsScreen
 	debtModalOpen bool
@@ -114,6 +119,7 @@ func (m Model) IsAnyModalOpen() bool {
 		m.eventModalOpen ||
 		m.incomeModalOpen ||
 		m.expenseModalOpen ||
+		m.configPurchaseModalOpen ||
 		m.debtModalOpen ||
 		m.pluginModalOpen
 }
