@@ -1,0 +1,50 @@
+# Example Transactions File
+# ID Format: YY-MM-DD-SEQ-LABEL
+
+- id: "25-01-01-001-salary"
+  date: "2025-01-01"
+  from: "external"
+  to: "checking"
+  amount: 5000.00
+  currency: "BRL"
+  description: "Monthly Salary - January"
+  tags: ["income", "salary"]
+  linked_to:
+    type: "income"
+    path: "income.salary"
+
+- id: "25-01-05-001-groceries"
+  date: "2025-01-05"
+  from: "checking"
+  to: "expenses.food.groceries"
+  amount: 450.25
+  currency: "BRL"
+  description: "Weekly grocery run"
+  tags: ["food", "essential"]
+  linked_to:
+    type: "expense"
+    path: "expenses.home.food"
+
+- id: "25-01-10-001-laptop-install-1"
+  date: "2025-01-10"
+  from: "credit_card"
+  to: "purchases.tech.laptop"
+  amount: 250.00
+  currency: "BRL"
+  description: "Laptop installment 1/12"
+  linked_to:
+    type: "purchase"
+    path: "purchases.tech.laptop"
+    installment: 1
+
+- id: "25-01-15-001-unplanned-dinner"
+  date: "2025-01-15"
+  from: "checking"
+  to: "expenses.entertainment"
+  amount: 120.00
+  currency: "BRL"
+  description: "Dinner with friends"
+  tags: ["entertainment", "food"]
+  linked_to:
+    type: "unplanned"
+    path: "expenses.entertainment"
