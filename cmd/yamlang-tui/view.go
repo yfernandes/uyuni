@@ -58,6 +58,14 @@ func (m Model) View() string {
 				if m.incomeScreen != nil {
 					content = m.incomeScreen.View()
 				}
+			case screens.SubsectionDebts:
+				if m.debtsScreen != nil {
+					content = m.debtsScreen.View()
+				}
+			case screens.SubsectionPlugins:
+				if m.pluginsScreen != nil {
+					content = m.pluginsScreen.View()
+				}
 			default:
 				content = m.configScreen.View()
 			}
@@ -105,6 +113,16 @@ func (m Model) View() string {
 		return m.renderIncomeModal(view)
 	}
 
+	// Show debt modal if open
+	if m.debtModalOpen {
+		return m.renderDebtModal(view)
+	}
+
+	// Show plugin modal if open
+	if m.pluginModalOpen {
+		return m.renderPluginModal(view)
+	}
+
 	return view
 }
 
@@ -132,7 +150,7 @@ func (m Model) renderFooter() string {
 		
 		if m.configScreen != nil {
 			subsection := m.configScreen.GetSubsection()
-			if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome {
+			if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome || subsection == screens.SubsectionDebts || subsection == screens.SubsectionPlugins {
 				hints = "a: add | e: edit | d: delete | j/k: navigate | Esc: back"
 			} else {
 				hints = "1-0: select subsection | j/k: navigate | Enter: select | Tab: switch view | q: quit"
@@ -226,6 +244,34 @@ func (m Model) renderEventModal(background string) string {
 // renderIncomeModal renders the income modal as an overlay
 func (m Model) renderIncomeModal(background string) string {
 	modalView := m.incomeModal.View()
+	return lipgloss.Place(
+		m.windowWidth,
+		m.windowHeight,
+		lipgloss.Center,
+		lipgloss.Center,
+		modalView,
+		lipgloss.WithWhitespaceChars("░"),
+		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
+	)
+}
+
+// renderDebtModal renders the debt modal as an overlay
+func (m Model) renderDebtModal(background string) string {
+	modalView := m.debtModal.View()
+	return lipgloss.Place(
+		m.windowWidth,
+		m.windowHeight,
+		lipgloss.Center,
+		lipgloss.Center,
+		modalView,
+		lipgloss.WithWhitespaceChars("░"),
+		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
+	)
+}
+
+// renderPluginModal renders the plugin modal as an overlay
+func (m Model) renderPluginModal(background string) string {
+	modalView := m.pluginModal.View()
 	return lipgloss.Place(
 		m.windowWidth,
 		m.windowHeight,

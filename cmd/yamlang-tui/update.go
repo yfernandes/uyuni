@@ -94,6 +94,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Add subsection screens
 			m.accountsScreen = screens.NewAccountsScreen(m.config, msg.Width, msg.Height)
 			m.eventsScreen = screens.NewEventsScreen(m.config, msg.Width, msg.Height)
+			m.incomeScreen = screens.NewIncomeScreen(m.config, msg.Width, msg.Height)
+			m.debtsScreen = screens.NewDebtsScreen(m.config, msg.Width, msg.Height)
+			m.pluginsScreen = screens.NewPluginsScreen(m.config, msg.Width, msg.Height)
 
 			m.ready = true
 		} else {
@@ -113,6 +116,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.eventsScreen != nil {
 				m.eventsScreen.SetSize(msg.Width, msg.Height)
+			}
+			if m.incomeScreen != nil {
+				m.incomeScreen.SetSize(msg.Width, msg.Height)
+			}
+			if m.debtsScreen != nil {
+				m.debtsScreen.SetSize(msg.Width, msg.Height)
+			}
+			if m.pluginsScreen != nil {
+				m.pluginsScreen.SetSize(msg.Width, msg.Height)
 			}
 
 			// Update modal size if open
@@ -178,6 +190,10 @@ func (m Model) updateCurrentScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 				return m.updateEventsScreen(msg)
 			case screens.SubsectionIncome:
 				return m.updateIncomeScreen(msg)
+			case screens.SubsectionDebts:
+				return m.updateDebtsScreen(msg)
+			case screens.SubsectionPlugins:
+				return m.updatePluginsScreen(msg)
 			default:
 				var configModel tea.Model
 				configModel, cmd = m.configScreen.Update(msg)
@@ -681,6 +697,292 @@ func (m Model) updateIncomeModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 	// Delegate to modal
 	var cmd tea.Cmd
 	m.incomeModal, cmd = m.incomeModal.Update(msg)
+	return m, cmd
+}
+
+func (m Model) updateDebtsScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
+	// Handle modal if open
+	if m.debtModalOpen {
+		return m.updateDebtModal(msg)
+	}
+
+	// Handle screen keys
+	switch msg.String() {
+	case "esc":
+		m.configScreen.ClearSubsection()
+		return m, nil
+
+	case "a":
+		// Open create modal
+		m.debtModalOpen = true
+		m.debtModal = components.NewDebtModal(
+			components.ModalCreate,
+			nil,
+			"",
+			m.windowWidth,
+			m.windowHeight,
+		)
+		return m, m.debtModal.Init()
+
+	case "e":
+		// Open edit modal
+		selectedID := m.debtsScreen.GetSelectedID()
+		if selectedID != "" {
+			if debt, exists := m.config.Debts[selectedID]; exists {
+				m.debtModalOpen = true
+				m.debtModal = components.NewDebtModal(
+					components.ModalEdit,
+					&debt,
+					selectedID,
+					m.windowWidth,
+					m.windowHeight,
+				)
+				return m, m.debtModal.Init()
+			}
+		}
+
+	case "d":
+		// Delete (no validation needed for debts per instructions)
+		selectedID := m.debtsScreen.GetSelectedID()
+		if selectedID != "" {
+			// Delete from config
+			delete(m.config.Debts, selectedID)
+
+			// Save and re-simulate
+			if err := config.Save(m.config, m.configPath); err != nil {
+				m.err = fmt.Errorf("failed to save: %w", err)
+				return m, nil
+			}
+
+			m.loading = true
+			return m, runSimulation(m.config)
+		}
+	}
+
+	// Delegate to screen
+	var cmd tea.Cmd
+	var screenModel tea.Model
+	screenModel, cmd = m.debtsScreen.Update(msg)
+	m.debtsScreen = screenModel.(*screens.DebtsScreen)
+	return m, cmd
+}
+
+func (m Model) updateDebtModal(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.debtModalOpen = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate
+		if err := m.debtModal.Validate(); err != nil {
+			m.debtModal.SetError(err)
+			return m, nil
+		}
+
+		// Get values
+		debtID, debt, err := m.debtModal.GetValues()
+		if err != nil {
+			m.debtModal.SetError(err)
+			return m, nil
+		}
+
+		// For create mode, check if ID already exists
+		if m.debtModal.GetMode() == components.ModalCreate {
+			if _, exists := m.config.Debts[debtID]; exists {
+				m.debtModal.SetError(fmt.Errorf("debt '%s' already exists", debtID))
+				return m, nil
+			}
+		}
+
+		// If editing, preserve the existing Repayment/Interest if we didn't edit them
+		if m.debtModal.GetMode() == components.ModalEdit {
+			if existing, exists := m.config.Debts[debtID]; exists {
+				debt.Repayment = existing.Repayment
+				debt.Interest = existing.Interest
+			}
+		}
+
+		// Update config
+		m.config.Debts[debtID] = debt
+
+		// Save to YAML
+		if err := config.Save(m.config, m.configPath); err != nil {
+			m.debtModal.SetError(fmt.Errorf("failed to save: %w", err))
+			return m, nil
+		}
+
+		// Close modal
+		m.debtModalOpen = false
+		m.err = nil
+
+		// Update screen data
+		m.debtsScreen.UpdateData(m.config)
+
+		// Re-simulate
+		m.loading = true
+		return m, runSimulation(m.config)
+	}
+
+	// Delegate to modal
+	var cmd tea.Cmd
+	m.debtModal, cmd = m.debtModal.Update(msg)
+	return m, cmd
+}
+
+func (m Model) updatePluginsScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
+	// Handle modal if open
+	if m.pluginModalOpen {
+		return m.updatePluginModal(msg)
+	}
+
+	// Handle screen keys
+	switch msg.String() {
+	case "esc":
+		m.configScreen.ClearSubsection()
+		return m, nil
+
+	case "a":
+		// Open create modal
+		m.pluginModalOpen = true
+		m.pluginModal = components.NewPluginModal(
+			components.ModalCreate,
+			nil,
+			"",
+			m.windowWidth,
+			m.windowHeight,
+		)
+		return m, m.pluginModal.Init()
+
+	case "e":
+		// Open edit modal
+		selectedID := m.pluginsScreen.GetSelectedID()
+		if selectedID != "" {
+			// Find plugin by ID
+			for _, p := range m.config.Plugins {
+				if p.ID == selectedID {
+					m.pluginModalOpen = true
+					m.pluginModal = components.NewPluginModal(
+						components.ModalEdit,
+						&p,
+						selectedID,
+						m.windowWidth,
+						m.windowHeight,
+					)
+					return m, m.pluginModal.Init()
+				}
+			}
+		}
+
+	case "d":
+		// Delete
+		selectedID := m.pluginsScreen.GetSelectedID()
+		if selectedID != "" {
+			// Find index
+			index := -1
+			for i, p := range m.config.Plugins {
+				if p.ID == selectedID {
+					index = i
+					break
+				}
+			}
+
+			if index != -1 {
+				// Remove from slice
+				m.config.Plugins = append(m.config.Plugins[:index], m.config.Plugins[index+1:]...)
+
+				// Save and re-simulate
+				if err := config.Save(m.config, m.configPath); err != nil {
+					m.err = fmt.Errorf("failed to save: %w", err)
+					return m, nil
+				}
+
+				m.loading = true
+				return m, runSimulation(m.config)
+			}
+		}
+	}
+
+	// Delegate to screen
+	var cmd tea.Cmd
+	var screenModel tea.Model
+	screenModel, cmd = m.pluginsScreen.Update(msg)
+	m.pluginsScreen = screenModel.(*screens.PluginsScreen)
+	return m, cmd
+}
+
+func (m Model) updatePluginModal(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.pluginModalOpen = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate
+		if err := m.pluginModal.Validate(); err != nil {
+			m.pluginModal.SetError(err)
+			return m, nil
+		}
+
+		// Get values
+		pluginID, plugin, err := m.pluginModal.GetValues()
+		if err != nil {
+			m.pluginModal.SetError(err)
+			return m, nil
+		}
+
+		// Check for duplicate ID if creating
+		if m.pluginModal.GetMode() == components.ModalCreate {
+			for _, p := range m.config.Plugins {
+				if p.ID == pluginID {
+					m.pluginModal.SetError(fmt.Errorf("plugin '%s' already exists", pluginID))
+					return m, nil
+				}
+			}
+			// Add new plugin
+			m.config.Plugins = append(m.config.Plugins, plugin)
+		} else {
+			// Update existing plugin
+			// If ID changed, we need to handle that, but GetValues returns new ID and updated struct
+			// We find the original item by the ID passed to modal (GetItemID)
+			originalID := m.pluginModal.GetItemID()
+			found := false
+			for i, p := range m.config.Plugins {
+				if p.ID == originalID {
+					m.config.Plugins[i] = plugin
+					found = true
+					break
+				}
+			}
+			if !found {
+				// Should not happen, but safe fallback: append
+				m.config.Plugins = append(m.config.Plugins, plugin)
+			}
+		}
+
+		// Save to YAML
+		if err := config.Save(m.config, m.configPath); err != nil {
+			m.pluginModal.SetError(fmt.Errorf("failed to save: %w", err))
+			return m, nil
+		}
+
+		// Close modal
+		m.pluginModalOpen = false
+		m.err = nil
+
+		// Update screen data
+		m.pluginsScreen.UpdateData(m.config)
+
+		// Re-simulate
+		m.loading = true
+		return m, runSimulation(m.config)
+	}
+
+	// Delegate to modal
+	var cmd tea.Cmd
+	m.pluginModal, cmd = m.pluginModal.Update(msg)
 	return m, cmd
 }
 
