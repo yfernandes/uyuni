@@ -15,7 +15,7 @@ YAMLANG is a **deterministic, plugin-based financial projection engine** written
 
 ## Project Status
 
-🚧 **Under Construction** - Currently scaffolding the project structure
+✅ **MVP Working** - Core engine and CLI are functional.
 
 ## Features (Planned)
 
@@ -47,17 +47,16 @@ yamlang/
 └── docs/                 # Documentation
 ```
 
-## Quick Start (Future)
+## Quick Start
 
 ```bash
-# Install
-go install github.com/yagofernandes/yamlang/cmd/yamlang-cli@latest
+# Build the project
+make build
 
-# Run a projection
-yamlang-cli run my-finances.yaml
+# Run a projection with the example config
+./bin/yamlang-cli run examples/configs/minimal.yaml
 
-# Interactive TUI
-yamlang-tui my-finances.yaml
+# Output will be written to output.csv
 ```
 
 ## Design Philosophy

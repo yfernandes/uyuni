@@ -41,7 +41,7 @@ go fmt ./...
 # Lint (requires golangci-lint)
 make lint
 
-# Run CLI (not yet functional)
+# Run CLI
 make run
 ```
 
@@ -64,7 +64,7 @@ The codebase is organized into 5 distinct layers that must remain cleanly separa
 - Validation includes: required fields, date formats (YYYY-MM), currency codes (ISO 4217), reference validity, circular dependencies
 
 ### 2. Domain Layer (`internal/domain/`)
-**Status: 🚧 IN PROGRESS (partial implementation)**
+**Status: ✅ COMPLETE (functional MVP)**
 
 - **Purpose**: Transform config DTOs into domain model with flattened structures and resolved priorities
 - **Key Files**:
@@ -77,14 +77,14 @@ The codebase is organized into 5 distinct layers that must remain cleanly separa
 2. `resolveEventMonth()` - Resolves event IDs to their month
 3. `flattenExpenses()` - Recursively flattens expense tree, handles `$triggeredBy` sugar, validates costs, builds category paths
 4. `flattenPurchases()` - Recursively flattens purchase tree, resolves priorities (absolute vs relative), handles `$P` shorthand, computes effective priorities with inheritance
-5. Helper functions: `compileSchedule()`, `compileExpenseSchedule()`, `resolveAccount()`, `defaultRecurringSchedule()`, `firstNonEmpty()`
+5. `Compile()` - Main compilation orchestrator (implemented and functional)
+6. `compileAccounts()` - Convert config accounts to domain accounts
+7. `compileEvents()` - Convert config events to domain events
+8. `compileIncome()` - Convert config income to domain cashflows
+9. Helper functions: `compileSchedule()`, `compileExpenseSchedule()`, `resolveAccount()`, `defaultRecurringSchedule()`, `firstNonEmpty()`
 
-**Not Yet Implemented**:
-- `Compile()` - Main compilation orchestrator (currently returns "not implemented")
-- `compileAccounts()` - Convert config accounts to domain accounts
-- `compileEvents()` - Convert config events to domain events
-- `compileIncome()` - Convert config income to domain cashflows
-- Tests for date parsing (Task 1) and purchase priorities (Task 3) need to be re-added
+**Refinements**:
+- See `TODO.md` for remaining advanced features (e.g. quantity multipliers, debt interest)
 
 **Key Concepts**:
 - **Tree Flattening**: Expenses and purchases are hierarchical trees in YAML, but get flattened to lists with category paths
@@ -93,7 +93,7 @@ The codebase is organized into 5 distinct layers that must remain cleanly separa
 - **Account Resolution**: If no explicit account, deterministically picks first account (sorted lexicographically)
 
 ### 3. Engine Layer (`internal/engine/`)
-**Status: ⏳ NOT STARTED (scaffolded only)**
+**Status: ✅ COMPLETE (functional MVP)**
 
 - **Purpose**: Pure simulation logic with zero I/O dependencies
 - **Key Concepts**:
@@ -111,7 +111,7 @@ The codebase is organized into 5 distinct layers that must remain cleanly separa
 - **Note**: Validation is relaxed - command paths don't need to exist for development
 
 ### 5. Presentation Layer
-- **CLI** (`cmd/yamlang-cli/`) - Basic CLI tool (not yet functional)
+- **CLI** (`cmd/yamlang-cli/`) - ✅ FUNCTIONAL (basic run command)
 - **TUI** (`cmd/yamlang-tui/`) - Bubble Tea TUI (future)
 - **i18n** (`internal/i18n/`) - Internationalization with catalog-based translation
 
@@ -255,12 +255,10 @@ for each month in projection:
 ## Current Status
 
 **Phase 1 - Config Layer**: ✅ 100% COMPLETE
-**Phase 1 - Domain Layer**: 🚧 ~40% COMPLETE (4 of 7 major functions implemented)
-- Remaining: Implement main `Compile()`, `compileAccounts()`, `compileEvents()`, `compileIncome()`
-- Re-add missing tests from Task 1 (date parsing) and Task 3 (purchase priorities)
-
-**Phase 1 - Engine Layer**: ⏳ NOT STARTED
-**Phase 2+**: Planning only
+**Phase 1 - Domain Layer**: ✅ 100% COMPLETE (functional MVP)
+**Phase 1 - Engine Layer**: ✅ 100% COMPLETE (functional MVP)
+**Phase 1 - CLI**: ✅ FUNCTIONAL (basic run command)
+**Phase 1.5+**: See `TODO.md` for remaining tasks.
 
 See `TODO.md` for detailed implementation roadmap.
 
