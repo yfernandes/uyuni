@@ -100,6 +100,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.accountsScreen = screens.NewAccountsScreen(m.config, msg.Width, msg.Height)
 			m.eventsScreen = screens.NewEventsScreen(m.config, msg.Width, msg.Height)
 			m.incomeScreen = screens.NewIncomeScreen(m.config, msg.Width, msg.Height)
+			m.expensesScreen = screens.NewExpensesScreen(m.config, msg.Width, msg.Height)
 			m.debtsScreen = screens.NewDebtsScreen(m.config, msg.Width, msg.Height)
 			m.pluginsScreen = screens.NewPluginsScreen(m.config, msg.Width, msg.Height)
 
@@ -127,6 +128,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.incomeScreen != nil {
 				m.incomeScreen.SetSize(msg.Width, msg.Height)
+			}
+			if m.expensesScreen != nil {
+				m.expensesScreen.SetSize(msg.Width, msg.Height)
 			}
 			if m.debtsScreen != nil {
 				m.debtsScreen.SetSize(msg.Width, msg.Height)
@@ -200,6 +204,8 @@ func (m Model) updateCurrentScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 				return m.updateEventsScreen(msg)
 			case screens.SubsectionIncome:
 				return m.updateIncomeScreen(msg)
+			case screens.SubsectionExpenses:
+				return m.updateExpensesScreen(msg)
 			case screens.SubsectionDebts:
 				return m.updateDebtsScreen(msg)
 			case screens.SubsectionPlugins:
@@ -805,6 +811,202 @@ func (m Model) updateIncomeModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.incomeModal, cmd = m.incomeModal.Update(msg)
 	return m, cmd
+}
+
+func (m Model) updateExpensesScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
+	// Handle modal if open
+	if m.expenseModalOpen {
+		return m.updateExpenseModal(msg)
+	}
+
+	// Handle screen keys
+	switch msg.String() {
+	case "esc":
+		m.configScreen.ClearSubsection()
+		return m, nil
+
+	case "a":
+		// Open create modal
+		m.expenseModalOpen = true
+		m.expenseModal = components.NewExpenseModal(
+			components.ModalCreate,
+			nil,
+			"",
+			m.windowWidth,
+			m.windowHeight,
+		)
+		return m, m.expenseModal.Init()
+
+	case "e":
+		// Open edit modal
+		selectedID := m.expensesScreen.GetSelectedID()
+		if selectedID != "" {
+			if expense := getExpenseFromConfig(m.config.Expenses, selectedID); expense != nil {
+				m.expenseModalOpen = true
+				m.expenseModal = components.NewExpenseModal(
+					components.ModalEdit,
+					expense,
+					selectedID,
+					m.windowWidth,
+					m.windowHeight,
+				)
+				return m, m.expenseModal.Init()
+			}
+		}
+
+	case "d":
+		// Delete
+		selectedID := m.expensesScreen.GetSelectedID()
+		if selectedID != "" {
+			deleteExpenseFromConfig(m.config.Expenses, selectedID)
+
+			// Save and re-simulate
+			if err := config.Save(m.config, m.configPath); err != nil {
+				m.err = fmt.Errorf("failed to save: %w", err)
+				return m, nil
+			}
+
+			// Update screen data
+			m.expensesScreen.UpdateData(m.config)
+
+			m.loading = true
+			return m, runSimulation(m.config)
+		}
+	}
+
+	// Delegate to screen
+	var cmd tea.Cmd
+	var screenModel tea.Model
+	screenModel, cmd = m.expensesScreen.Update(msg)
+	m.expensesScreen = screenModel.(*screens.ExpensesScreen)
+	return m, cmd
+}
+
+func (m Model) updateExpenseModal(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.expenseModalOpen = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate
+		if err := m.expenseModal.Validate(); err != nil {
+			m.expenseModal.SetError(err)
+			return m, nil
+		}
+
+		// Get values
+		expenseID, expense, err := m.expenseModal.GetValues()
+		if err != nil {
+			m.expenseModal.SetError(err)
+			return m, nil
+		}
+
+		// Check for duplicate ID if creating?
+		// Since we can create paths, "duplicate" means overwriting existing node.
+		// For now, let's allow overwriting or check existence.
+		if m.expenseModal.GetMode() == components.ModalCreate {
+			if getExpenseFromConfig(m.config.Expenses, expenseID) != nil {
+				m.expenseModal.SetError(fmt.Errorf("expense '%s' already exists", expenseID))
+				return m, nil
+			}
+		} else {
+			// If renaming (ID changed), delete old one first
+			originalID := m.expenseModal.GetItemID()
+			if originalID != expenseID {
+				if getExpenseFromConfig(m.config.Expenses, expenseID) != nil {
+					m.expenseModal.SetError(fmt.Errorf("expense '%s' already exists", expenseID))
+					return m, nil
+				}
+				deleteExpenseFromConfig(m.config.Expenses, originalID)
+			}
+		}
+
+		// Update config
+		if m.config.Expenses == nil {
+			m.config.Expenses = make(map[string]config.ExpenseNode)
+		}
+		setExpenseInConfig(m.config.Expenses, expenseID, expense)
+
+		// Save to YAML
+		if err := config.Save(m.config, m.configPath); err != nil {
+			m.expenseModal.SetError(fmt.Errorf("failed to save: %w", err))
+			return m, nil
+		}
+
+		// Close modal
+		m.expenseModalOpen = false
+		m.err = nil
+
+		// Update screen data
+		m.expensesScreen.UpdateData(m.config)
+
+		// Re-simulate
+		m.loading = true
+		return m, runSimulation(m.config)
+	}
+
+	// Delegate to modal
+	var cmd tea.Cmd
+	m.expenseModal, cmd = m.expenseModal.Update(msg)
+	return m, cmd
+}
+
+// Helpers for Expense Tree Traversal
+
+func getExpenseFromConfig(expenses map[string]config.ExpenseNode, id string) *config.ExpenseNode {
+	parts := strings.Split(id, ".")
+	current := expenses
+	for i := 0; i < len(parts)-1; i++ {
+		if node, ok := current[parts[i]]; ok {
+			current = node.Children
+		} else {
+			return nil
+		}
+	}
+	if node, ok := current[parts[len(parts)-1]]; ok {
+		return &node
+	}
+	return nil
+}
+
+func setExpenseInConfig(expenses map[string]config.ExpenseNode, id string, expense config.ExpenseNode) {
+	parts := strings.Split(id, ".")
+	current := expenses
+	for i := 0; i < len(parts)-1; i++ {
+		part := parts[i]
+		node, exists := current[part]
+		if !exists {
+			node = config.ExpenseNode{Children: make(map[string]config.ExpenseNode)}
+		}
+		if node.Children == nil {
+			node.Children = make(map[string]config.ExpenseNode)
+		}
+		current[part] = node // Update the node in current map (crucial if it was a value copy)
+		current = node.Children
+	}
+	
+	// Set the final node
+	finalKey := parts[len(parts)-1]
+	// Preserve children if updating existing node
+	if existing, exists := current[finalKey]; exists {
+		expense.Children = existing.Children
+	}
+	current[finalKey] = expense
+}
+
+func deleteExpenseFromConfig(expenses map[string]config.ExpenseNode, id string) {
+	parts := strings.Split(id, ".")
+	current := expenses
+	for i := 0; i < len(parts)-1; i++ {
+		if node, ok := current[parts[i]]; ok {
+			current = node.Children
+		} else {
+			return // Path not found
+		}
+	}
+	delete(current, parts[len(parts)-1])
 }
 
 func (m Model) updateDebtsScreen(msg tea.KeyMsg) (Model, tea.Cmd) {

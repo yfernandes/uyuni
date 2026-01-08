@@ -60,6 +60,11 @@ type Model struct {
 	incomeModalOpen bool
 	incomeModal     components.IncomeModalModel
 
+	// Expenses subsection
+	expensesScreen   *screens.ExpensesScreen
+	expenseModalOpen bool
+	expenseModal     components.ExpenseModalModel
+
 	// Debts subsection
 	debtsScreen   *screens.DebtsScreen
 	debtModalOpen bool
@@ -108,6 +113,7 @@ func (m Model) IsAnyModalOpen() bool {
 		m.accountModalOpen ||
 		m.eventModalOpen ||
 		m.incomeModalOpen ||
+		m.expenseModalOpen ||
 		m.debtModalOpen ||
 		m.pluginModalOpen
 }
