@@ -505,6 +505,9 @@ func (m Model) updateAccountModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 		}
 
 		// Update config
+		if m.config.Accounts == nil {
+			m.config.Accounts = make(map[string]config.Account)
+		}
 		m.config.Accounts[accountID] = account
 
 		// Save to YAML
@@ -634,6 +637,9 @@ func (m Model) updateEventModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 		}
 
 		// Update config
+		if m.config.Events == nil {
+			m.config.Events = make(map[string]config.Event)
+		}
 		m.config.Events[eventID] = event
 
 		// Save to YAML
@@ -763,6 +769,9 @@ func (m Model) updateIncomeModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 		}
 
 		// Update config
+		if m.config.Income == nil {
+			m.config.Income = make(map[string]config.Income)
+		}
 		m.config.Income[incomeID] = income
 
 		// Save to YAML
@@ -894,6 +903,9 @@ func (m Model) updateDebtModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 		}
 
 		// Update config
+		if m.config.Debts == nil {
+			m.config.Debts = make(map[string]config.Debt)
+		}
 		m.config.Debts[debtID] = debt
 
 		// Save to YAML
