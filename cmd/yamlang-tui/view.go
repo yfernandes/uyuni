@@ -50,6 +50,10 @@ func (m Model) View() string {
 				if m.accountsScreen != nil {
 					content = m.accountsScreen.View()
 				}
+			case screens.SubsectionEvents:
+				if m.eventsScreen != nil {
+					content = m.eventsScreen.View()
+				}
 			case screens.SubsectionIncome:
 				if m.incomeScreen != nil {
 					content = m.incomeScreen.View()
@@ -91,6 +95,11 @@ func (m Model) View() string {
 		return m.renderAccountModal(view)
 	}
 
+	// Show event modal if open
+	if m.eventModalOpen {
+		return m.renderEventModal(view)
+	}
+
 	// Show income modal if open
 	if m.incomeModalOpen {
 		return m.renderIncomeModal(view)
@@ -123,7 +132,7 @@ func (m Model) renderFooter() string {
 		
 		if m.configScreen != nil {
 			subsection := m.configScreen.GetSubsection()
-			if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionIncome {
+			if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome {
 				hints = "a: add | e: edit | d: delete | j/k: navigate | Esc: back"
 			} else {
 				hints = "1-0: select subsection | j/k: navigate | Enter: select | Tab: switch view | q: quit"
@@ -189,6 +198,20 @@ func (m Model) renderPurchaseModal(background string) string {
 // renderAccountModal renders the account modal as an overlay
 func (m Model) renderAccountModal(background string) string {
 	modalView := m.accountModal.View()
+	return lipgloss.Place(
+		m.windowWidth,
+		m.windowHeight,
+		lipgloss.Center,
+		lipgloss.Center,
+		modalView,
+		lipgloss.WithWhitespaceChars("░"),
+		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
+	)
+}
+
+// renderEventModal renders the event modal as an overlay
+func (m Model) renderEventModal(background string) string {
+	modalView := m.eventModal.View()
 	return lipgloss.Place(
 		m.windowWidth,
 		m.windowHeight,

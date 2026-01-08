@@ -45,6 +45,11 @@ type Model struct {
 	accountModalOpen bool
 	accountModal     components.AccountModalModel
 
+	// Events subsection
+	eventsScreen   *screens.EventsScreen
+	eventModalOpen bool
+	eventModal     components.EventModalModel
+
 	// Income subsection
 	incomeScreen    *screens.IncomeScreen
 	incomeModalOpen bool
