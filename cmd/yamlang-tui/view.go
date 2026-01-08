@@ -82,6 +82,10 @@ func (m Model) View() string {
 				if m.pluginsScreen != nil {
 					content = m.pluginsScreen.View()
 				}
+			case screens.SubsectionMeta:
+				if m.metaScreen != nil {
+					content = m.metaScreen.View()
+				}
 			default:
 				content = m.configScreen.View()
 			}
@@ -159,6 +163,11 @@ func (m Model) View() string {
 		return m.renderPluginModal(view)
 	}
 
+	// Show meta modal if open
+	if m.metaModalOpen {
+		return m.renderMetaModal(view)
+	}
+
 	return view
 }
 
@@ -194,7 +203,7 @@ func (m Model) renderFooter() string {
 				} else {
 					hints = "e: edit | d: delete | Esc: back"
 				}
-			} else if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome || subsection == screens.SubsectionExpenses || subsection == screens.SubsectionPurchases || subsection == screens.SubsectionDebts || subsection == screens.SubsectionPlugins {
+			} else if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome || subsection == screens.SubsectionExpenses || subsection == screens.SubsectionPurchases || subsection == screens.SubsectionDebts || subsection == screens.SubsectionPlugins || subsection == screens.SubsectionMeta {
 				hints = "a: add | e: edit | d: delete | j/k: navigate | Esc: back"
 			} else {
 				hints = "1-0: select subsection | j/k: navigate | Enter: select | Tab: switch view | q: quit"
@@ -372,6 +381,20 @@ func (m Model) renderInvestmentModal(background string) string {
 // renderPluginModal renders the plugin modal as an overlay
 func (m Model) renderPluginModal(background string) string {
 	modalView := m.pluginModal.View()
+	return lipgloss.Place(
+		m.windowWidth,
+		m.windowHeight,
+		lipgloss.Center,
+		lipgloss.Center,
+		modalView,
+		lipgloss.WithWhitespaceChars("░"),
+		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
+	)
+}
+
+// renderMetaModal renders the meta modal as an overlay
+func (m Model) renderMetaModal(background string) string {
+	modalView := m.metaModal.View()
 	return lipgloss.Place(
 		m.windowWidth,
 		m.windowHeight,

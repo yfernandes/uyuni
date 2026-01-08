@@ -85,6 +85,11 @@ type Model struct {
 	pluginModalOpen bool
 	pluginModal     components.PluginModalModel
 
+	// Meta subsection
+	metaScreen    *screens.MetaScreen
+	metaModalOpen bool
+	metaModal     components.MetaModalModel
+
 	// Window dimensions
 	windowWidth  int
 	windowHeight int
@@ -127,5 +132,6 @@ func (m Model) IsAnyModalOpen() bool {
 		m.configPurchaseModalOpen ||
 		m.debtModalOpen ||
 		m.investmentModalOpen ||
-		m.pluginModalOpen
+		m.pluginModalOpen ||
+		m.metaModalOpen
 }
