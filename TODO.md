@@ -90,9 +90,10 @@ The goal is to move from "projection only" to "projection vs reality".
 ## Phase 4: Polish & Advanced
 
 ### TUI (`cmd/yamlang-tui/`)
-- [ ] Bubble Tea implementation
-- [ ] Monthly timeline view
-- [ ] Purchase list view (Kanban style?)
+- [x] Bubble Tea implementation
+- [x] Monthly timeline view
+- [x] Purchase list view
+- [x] Configuration CRUD (Accounts, Events, Income, Debts, Plugins)
 - [ ] Interactive "What If" scenario editing
 
 ### Advanced Spec
