@@ -40,6 +40,11 @@ type Model struct {
 	purchaseModalOpen bool
 	purchaseModal     components.PurchaseModalModel
 
+	// General subsection
+	generalScreen    *screens.GeneralScreen
+	generalModalOpen bool
+	generalModal     components.GeneralModalModel
+
 	// Accounts subsection
 	accountsScreen   *screens.AccountsScreen
 	accountModalOpen bool

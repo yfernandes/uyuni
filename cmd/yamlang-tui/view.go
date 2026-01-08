@@ -46,6 +46,10 @@ func (m Model) View() string {
 			subsection := m.configScreen.GetSubsection()
 
 			switch subsection {
+			case screens.SubsectionGeneral:
+				if m.generalScreen != nil {
+					content = m.generalScreen.View()
+				}
 			case screens.SubsectionAccounts:
 				if m.accountsScreen != nil {
 					content = m.accountsScreen.View()
@@ -96,6 +100,11 @@ func (m Model) View() string {
 	// Show purchase modal if open
 	if m.purchaseModalOpen {
 		return m.renderPurchaseModal(view)
+	}
+
+	// Show general modal if open
+	if m.generalModalOpen {
+		return m.renderGeneralModal(view)
 	}
 
 	// Show account modal if open
@@ -150,7 +159,9 @@ func (m Model) renderFooter() string {
 		
 		if m.configScreen != nil {
 			subsection := m.configScreen.GetSubsection()
-			if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome || subsection == screens.SubsectionDebts || subsection == screens.SubsectionPlugins {
+			if subsection == screens.SubsectionGeneral {
+				hints = "e: edit | Esc: back"
+			} else if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome || subsection == screens.SubsectionDebts || subsection == screens.SubsectionPlugins {
 				hints = "a: add | e: edit | d: delete | j/k: navigate | Esc: back"
 			} else {
 				hints = "1-0: select subsection | j/k: navigate | Enter: select | Tab: switch view | q: quit"
@@ -202,6 +213,20 @@ func (m Model) renderPurchaseModal(background string) string {
 	modalView := m.purchaseModal.View()
 
 	// Add a dimmed background
+	return lipgloss.Place(
+		m.windowWidth,
+		m.windowHeight,
+		lipgloss.Center,
+		lipgloss.Center,
+		modalView,
+		lipgloss.WithWhitespaceChars("░"),
+		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
+	)
+}
+
+// renderGeneralModal renders the general settings modal as an overlay
+func (m Model) renderGeneralModal(background string) string {
+	modalView := m.generalModal.View()
 	return lipgloss.Place(
 		m.windowWidth,
 		m.windowHeight,

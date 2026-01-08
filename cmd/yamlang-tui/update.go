@@ -92,6 +92,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.configScreen = screens.NewConfigScreen(msg.Width, msg.Height)
 
 			// Add subsection screens
+			m.generalScreen = screens.NewGeneralScreen(m.config, msg.Width, msg.Height)
 			m.accountsScreen = screens.NewAccountsScreen(m.config, msg.Width, msg.Height)
 			m.eventsScreen = screens.NewEventsScreen(m.config, msg.Width, msg.Height)
 			m.incomeScreen = screens.NewIncomeScreen(m.config, msg.Width, msg.Height)
@@ -111,6 +112,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.configScreen.SetSize(msg.Width, msg.Height)
 			}
 			// Update subsection screens
+			if m.generalScreen != nil {
+				m.generalScreen.SetSize(msg.Width, msg.Height)
+			}
 			if m.accountsScreen != nil {
 				m.accountsScreen.SetSize(msg.Width, msg.Height)
 			}
@@ -184,6 +188,8 @@ func (m Model) updateCurrentScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 			subsection := m.configScreen.GetSubsection()
 
 			switch subsection {
+			case screens.SubsectionGeneral:
+				return m.updateGeneralScreen(msg)
 			case screens.SubsectionAccounts:
 				return m.updateAccountsScreen(msg)
 			case screens.SubsectionEvents:
@@ -310,6 +316,85 @@ func (m Model) updatePurchaseModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 	// Delegate to modal
 	var cmd tea.Cmd
 	m.purchaseModal, cmd = m.purchaseModal.Update(msg)
+	return m, cmd
+}
+
+func (m Model) updateGeneralScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
+	// Handle modal if open
+	if m.generalModalOpen {
+		return m.updateGeneralModal(msg)
+	}
+
+	// Handle screen keys
+	switch msg.String() {
+	case "esc":
+		m.configScreen.ClearSubsection()
+		return m, nil
+
+	case "e":
+		// Open edit modal
+		m.generalModalOpen = true
+		m.generalModal = components.NewGeneralModal(
+			&m.config.General,
+			m.windowWidth,
+			m.windowHeight,
+		)
+		return m, m.generalModal.Init()
+	}
+
+	// Delegate to screen
+	var cmd tea.Cmd
+	var screenModel tea.Model
+	screenModel, cmd = m.generalScreen.Update(msg)
+	m.generalScreen = screenModel.(*screens.GeneralScreen)
+	return m, cmd
+}
+
+func (m Model) updateGeneralModal(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.generalModalOpen = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate
+		if err := m.generalModal.Validate(); err != nil {
+			m.generalModal.SetError(err)
+			return m, nil
+		}
+
+		// Get values
+		general, err := m.generalModal.GetValues()
+		if err != nil {
+			m.generalModal.SetError(err)
+			return m, nil
+		}
+
+		// Update config
+		m.config.General = general
+
+		// Save to YAML
+		if err := config.Save(m.config, m.configPath); err != nil {
+			m.generalModal.SetError(fmt.Errorf("failed to save: %w", err))
+			return m, nil
+		}
+
+		// Close modal
+		m.generalModalOpen = false
+		m.err = nil
+
+		// Update screen data
+		m.generalScreen.UpdateData(m.config)
+
+		// Re-simulate
+		m.loading = true
+		return m, runSimulation(m.config)
+	}
+
+	// Delegate to modal
+	var cmd tea.Cmd
+	m.generalModal, cmd = m.generalModal.Update(msg)
 	return m, cmd
 }
 
