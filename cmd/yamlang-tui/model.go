@@ -100,3 +100,14 @@ func NewModel(configPath string, cfg *config.Config, projection *yamlang.Project
 func (m Model) Init() tea.Cmd {
 	return nil
 }
+
+// IsAnyModalOpen checks if any modal is currently open
+func (m Model) IsAnyModalOpen() bool {
+	return m.purchaseModalOpen ||
+		m.generalModalOpen ||
+		m.accountModalOpen ||
+		m.eventModalOpen ||
+		m.incomeModalOpen ||
+		m.debtModalOpen ||
+		m.pluginModalOpen
+}

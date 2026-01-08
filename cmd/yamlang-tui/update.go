@@ -26,54 +26,58 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		// Global keybindings (when not in edit mode or modal)
-		switch msg.String() {
-		case "ctrl+c", "q":
-			return m, tea.Quit
+		// We must check IsAnyModalOpen to prevent global keys (like Tab) from
+		// stealing focus/navigation from open modals.
+		if !m.IsAnyModalOpen() {
+			switch msg.String() {
+			case "ctrl+c", "q":
+				return m, tea.Quit
 
-		case "tab":
-			// Cycle through screens: Timeline → Purchases → Config → Help → Timeline
-			switch m.currentScreen {
-			case ScreenTimeline:
-				m.currentScreen = ScreenPurchases
-			case ScreenPurchases:
-				m.currentScreen = ScreenConfig
-			case ScreenConfig:
-				m.currentScreen = ScreenHelp
-			case ScreenHelp:
-				m.currentScreen = ScreenTimeline
-			}
-			return m, nil
-
-		case "e":
-			// Enter edit mode for horizon (only on timeline screen for now)
-			if m.currentScreen == ScreenTimeline && m.ready {
-				m.editMode = true
-				m.editField = FieldHorizon
-				m.editor = components.NewEditor(
-					"horizon",
-					strconv.Itoa(m.config.General.HorizonMonths),
-					components.ValidateHorizon,
-				)
-				return m, m.editor.Init()
-			}
-
-			// Open purchase modal on purchases screen
-			if m.currentScreen == ScreenPurchases && m.ready && m.purchases != nil {
-				selectedPurchase := m.purchases.GetSelectedPurchase()
-				if selectedPurchase != nil {
-					m.purchaseModalOpen = true
-					m.purchaseModal = components.NewPurchaseModal(
-						selectedPurchase,
-						m.windowWidth,
-						m.windowHeight,
-					)
-					return m, m.purchaseModal.Init()
+			case "tab":
+				// Cycle through screens: Timeline → Purchases → Config → Help → Timeline
+				switch m.currentScreen {
+				case ScreenTimeline:
+					m.currentScreen = ScreenPurchases
+				case ScreenPurchases:
+					m.currentScreen = ScreenConfig
+				case ScreenConfig:
+					m.currentScreen = ScreenHelp
+				case ScreenHelp:
+					m.currentScreen = ScreenTimeline
 				}
-			}
+				return m, nil
 
-		case "?":
-			// TODO: Switch to help screen when implemented
-			return m, nil
+			case "e":
+				// Enter edit mode for horizon (only on timeline screen for now)
+				if m.currentScreen == ScreenTimeline && m.ready {
+					m.editMode = true
+					m.editField = FieldHorizon
+					m.editor = components.NewEditor(
+						"horizon",
+						strconv.Itoa(m.config.General.HorizonMonths),
+						components.ValidateHorizon,
+					)
+					return m, m.editor.Init()
+				}
+
+				// Open purchase modal on purchases screen
+				if m.currentScreen == ScreenPurchases && m.ready && m.purchases != nil {
+					selectedPurchase := m.purchases.GetSelectedPurchase()
+					if selectedPurchase != nil {
+						m.purchaseModalOpen = true
+						m.purchaseModal = components.NewPurchaseModal(
+							selectedPurchase,
+							m.windowWidth,
+							m.windowHeight,
+						)
+						return m, m.purchaseModal.Init()
+					}
+				}
+
+			case "?":
+				// TODO: Switch to help screen when implemented
+				return m, nil
+			}
 		}
 
 		// Delegate to current screen
