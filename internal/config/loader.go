@@ -775,6 +775,20 @@ func (l *Loader) normalize(cfg *Config) {
 
 	// Normalize purchases
 	normalizePurchaseNodes(cfg.Purchases.Items)
+
+	// Normalize income
+	for id, income := range cfg.Income {
+		if income.Schedule != nil {
+			normalizeSchedule(income.Schedule)
+		}
+		cfg.Income[id] = income
+	}
+
+	// Normalize debts
+	for id, debt := range cfg.Debts {
+		normalizeSchedule(&debt.Repayment.Schedule)
+		cfg.Debts[id] = debt
+	}
 }
 
 // normalizeExpenseNodes recursively normalizes expense nodes
