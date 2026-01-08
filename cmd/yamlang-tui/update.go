@@ -462,6 +462,9 @@ func (m Model) updateAccountsScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 				return m, nil
 			}
 
+			// Update screen data
+			m.accountsScreen.UpdateData(m.config)
+
 			m.loading = true
 			return m, runSimulation(m.config)
 		}
@@ -593,6 +596,9 @@ func (m Model) updateEventsScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 				m.err = fmt.Errorf("failed to save: %w", err)
 				return m, nil
 			}
+
+			// Update screen data
+			m.eventsScreen.UpdateData(m.config)
 
 			m.loading = true
 			return m, runSimulation(m.config)
@@ -726,6 +732,9 @@ func (m Model) updateIncomeScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 				return m, nil
 			}
 
+			// Update screen data
+			m.incomeScreen.UpdateData(m.config)
+
 			m.loading = true
 			return m, runSimulation(m.config)
 		}
@@ -851,6 +860,9 @@ func (m Model) updateDebtsScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 				m.err = fmt.Errorf("failed to save: %w", err)
 				return m, nil
 			}
+
+			// Update screen data
+			m.debtsScreen.UpdateData(m.config)
 
 			m.loading = true
 			return m, runSimulation(m.config)
@@ -998,6 +1010,9 @@ func (m Model) updatePluginsScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 					m.err = fmt.Errorf("failed to save: %w", err)
 					return m, nil
 				}
+
+				// Update screen data
+				m.pluginsScreen.UpdateData(m.config)
 
 				m.loading = true
 				return m, runSimulation(m.config)
