@@ -1,3 +1,4 @@
 ID,Label,Cost,Priority,ScheduledMonth,Status
-purchases.purchases.laptop,laptop,2000.00,0,0,✓ Scheduled
-purchases.purchases.phone,phone,1000.00,1,1,✓ Scheduled
+purchases.purchases.gadgets.laptop,laptop,4500.00,1,0,✓ Scheduled
+purchases.purchases.gadgets.mouse,mouse,150.01,1,0,✓ Scheduled
+purchases.purchases.travel.summer_trip,summer_trip,3000.00,10,4,✓ Scheduled
