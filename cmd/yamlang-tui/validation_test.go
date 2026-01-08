@@ -95,3 +95,57 @@ func TestCanDeleteAccount(t *testing.T) {
 		t.Error("Should not be able to delete last account")
 	}
 }
+
+func TestCanDeleteIncome(t *testing.T) {
+	cfg := &config.Config{
+		Income: map[string]config.Income{
+			"inc1": {},
+			"inc2": {},
+		},
+		Debts: map[string]config.Debt{
+			"debt1": {
+				Repayment: config.Repayment{
+					Amount: config.RepaymentAmount{
+						PercentOf: "inc1",
+					},
+				},
+			},
+		},
+	}
+
+	// Case 1: Used by Debt Repayment
+	can, reason := CanDeleteIncome(cfg, "inc1")
+	if can {
+		t.Error("Should not be able to delete income used by debt repayment")
+	}
+
+	// Remove debt dependency
+	delete(cfg.Debts, "debt1")
+
+	// Case 2: Used by Derived Income
+	cfg.Income["derived"] = config.Income{
+		Formula: &config.Formula{
+			Inputs: []string{"inc1"},
+		},
+	}
+	can, reason = CanDeleteIncome(cfg, "inc1")
+	if can {
+		t.Error("Should not be able to delete income used by derived income")
+	}
+
+	// Remove derived income dependency
+	delete(cfg.Income, "derived")
+
+	// Case 3: Safe to delete
+	can, reason = CanDeleteIncome(cfg, "inc1")
+	if !can {
+		t.Errorf("Should be able to delete unused income: %s", reason)
+	}
+
+	// Case 4: Last income
+	delete(cfg.Income, "inc2")
+	can, reason = CanDeleteIncome(cfg, "inc1")
+	if can {
+		t.Error("Should not be able to delete last income source")
+	}
+}

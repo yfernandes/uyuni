@@ -45,6 +45,11 @@ type Model struct {
 	accountModalOpen bool
 	accountModal     components.AccountModalModel
 
+	// Income subsection
+	incomeScreen    *screens.IncomeScreen
+	incomeModalOpen bool
+	incomeModal     components.IncomeModalModel
+
 	// Window dimensions
 	windowWidth  int
 	windowHeight int

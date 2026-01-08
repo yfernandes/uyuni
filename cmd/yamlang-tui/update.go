@@ -93,6 +93,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 			// Add subsection screens
 			m.accountsScreen = screens.NewAccountsScreen(m.config, msg.Width, msg.Height)
+			m.incomeScreen = screens.NewIncomeScreen(m.config, msg.Width, msg.Height)
 
 			m.ready = true
 		} else {
@@ -109,6 +110,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Update subsection screens
 			if m.accountsScreen != nil {
 				m.accountsScreen.SetSize(msg.Width, msg.Height)
+			}
+			if m.incomeScreen != nil {
+				m.incomeScreen.SetSize(msg.Width, msg.Height)
 			}
 
 			// Update modal size if open
@@ -170,6 +174,8 @@ func (m Model) updateCurrentScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 			switch subsection {
 			case screens.SubsectionAccounts:
 				return m.updateAccountsScreen(msg)
+			case screens.SubsectionIncome:
+				return m.updateIncomeScreen(msg)
 			default:
 				var configModel tea.Model
 				configModel, cmd = m.configScreen.Update(msg)
@@ -415,6 +421,135 @@ func (m Model) updateAccountModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 	// Delegate to modal
 	var cmd tea.Cmd
 	m.accountModal, cmd = m.accountModal.Update(msg)
+	return m, cmd
+}
+
+func (m Model) updateIncomeScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
+	// Handle modal if open
+	if m.incomeModalOpen {
+		return m.updateIncomeModal(msg)
+	}
+
+	// Handle screen keys
+	switch msg.String() {
+	case "esc":
+		m.configScreen.ClearSubsection()
+		return m, nil
+
+	case "a":
+		// Open create modal
+		m.incomeModalOpen = true
+		m.incomeModal = components.NewIncomeModal(
+			components.ModalCreate,
+			nil,
+			"",
+			m.windowWidth,
+			m.windowHeight,
+		)
+		return m, m.incomeModal.Init()
+
+	case "e":
+		// Open edit modal
+		selectedID := m.incomeScreen.GetSelectedID()
+		if selectedID != "" {
+			if income, exists := m.config.Income[selectedID]; exists {
+				m.incomeModalOpen = true
+				m.incomeModal = components.NewIncomeModal(
+					components.ModalEdit,
+					&income,
+					selectedID,
+					m.windowWidth,
+					m.windowHeight,
+				)
+				return m, m.incomeModal.Init()
+			}
+		}
+
+	case "d":
+		// Delete with validation
+		selectedID := m.incomeScreen.GetSelectedID()
+		if selectedID != "" {
+			// Check if can delete
+			if can, reason := CanDeleteIncome(m.config, selectedID); !can {
+				m.err = fmt.Errorf("cannot delete: %s", reason)
+				return m, nil
+			}
+
+			// Delete from config
+			delete(m.config.Income, selectedID)
+
+			// Save and re-simulate
+			if err := config.Save(m.config, m.configPath); err != nil {
+				m.err = fmt.Errorf("failed to save: %w", err)
+				return m, nil
+			}
+
+			m.loading = true
+			return m, runSimulation(m.config)
+		}
+	}
+
+	// Delegate to screen
+	var cmd tea.Cmd
+	var screenModel tea.Model
+	screenModel, cmd = m.incomeScreen.Update(msg)
+	m.incomeScreen = screenModel.(*screens.IncomeScreen)
+	return m, cmd
+}
+
+func (m Model) updateIncomeModal(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.incomeModalOpen = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate
+		if err := m.incomeModal.Validate(); err != nil {
+			m.incomeModal.SetError(err)
+			return m, nil
+		}
+
+		// Get values
+		incomeID, income, err := m.incomeModal.GetValues()
+		if err != nil {
+			m.incomeModal.SetError(err)
+			return m, nil
+		}
+
+		// For create mode, check if ID already exists
+		if m.incomeModal.GetMode() == components.ModalCreate {
+			if _, exists := m.config.Income[incomeID]; exists {
+				m.incomeModal.SetError(fmt.Errorf("income '%s' already exists", incomeID))
+				return m, nil
+			}
+		}
+
+		// Update config
+		m.config.Income[incomeID] = income
+
+		// Save to YAML
+		if err := config.Save(m.config, m.configPath); err != nil {
+			m.incomeModal.SetError(fmt.Errorf("failed to save: %w", err))
+			return m, nil
+		}
+
+		// Close modal
+		m.incomeModalOpen = false
+		m.err = nil
+
+		// Update screen data
+		m.incomeScreen.UpdateData(m.config)
+
+		// Re-simulate
+		m.loading = true
+		return m, runSimulation(m.config)
+	}
+
+	// Delegate to modal
+	var cmd tea.Cmd
+	m.incomeModal, cmd = m.incomeModal.Update(msg)
 	return m, cmd
 }
 
