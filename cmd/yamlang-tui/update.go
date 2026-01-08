@@ -103,6 +103,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.expensesScreen = screens.NewExpensesScreen(m.config, msg.Width, msg.Height)
 			m.configPurchasesScreen = screens.NewConfigPurchasesScreen(m.config, msg.Width, msg.Height)
 			m.debtsScreen = screens.NewDebtsScreen(m.config, msg.Width, msg.Height)
+			m.investmentsScreen = screens.NewInvestmentsScreen(m.config, msg.Width, msg.Height)
 			m.pluginsScreen = screens.NewPluginsScreen(m.config, msg.Width, msg.Height)
 
 			m.ready = true
@@ -138,6 +139,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if m.debtsScreen != nil {
 				m.debtsScreen.SetSize(msg.Width, msg.Height)
+			}
+			if m.investmentsScreen != nil {
+				m.investmentsScreen.SetSize(msg.Width, msg.Height)
 			}
 			if m.pluginsScreen != nil {
 				m.pluginsScreen.SetSize(msg.Width, msg.Height)
@@ -214,6 +218,8 @@ func (m Model) updateCurrentScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 				return m.updateConfigPurchasesScreen(msg)
 			case screens.SubsectionDebts:
 				return m.updateDebtsScreen(msg)
+			case screens.SubsectionInvestments:
+				return m.updateInvestmentsScreen(msg)
 			case screens.SubsectionPlugins:
 				return m.updatePluginsScreen(msg)
 			default:
@@ -1341,6 +1347,103 @@ func (m Model) updateDebtModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 	// Delegate to modal
 	var cmd tea.Cmd
 	m.debtModal, cmd = m.debtModal.Update(msg)
+	return m, cmd
+}
+
+func (m Model) updateInvestmentsScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
+	// Handle modal if open
+	if m.investmentModalOpen {
+		return m.updateInvestmentModal(msg)
+	}
+
+	// Handle screen keys
+	switch msg.String() {
+	case "esc":
+		m.configScreen.ClearSubsection()
+		return m, nil
+
+	case "a", "e":
+		// Open create/edit modal
+		m.investmentModalOpen = true
+		m.investmentModal = components.NewInvestmentsModal(
+			m.config.ForcedInvestments,
+			m.windowWidth,
+			m.windowHeight,
+		)
+		return m, m.investmentModal.Init()
+
+	case "d":
+		// Delete (remove config)
+		if m.config.ForcedInvestments != nil {
+			m.config.ForcedInvestments = nil
+
+			// Save and re-simulate
+			if err := config.Save(m.config, m.configPath); err != nil {
+				m.err = fmt.Errorf("failed to save: %w", err)
+				return m, nil
+			}
+
+			// Update screen data
+			m.investmentsScreen.UpdateData(m.config)
+
+			m.loading = true
+			return m, runSimulation(m.config)
+		}
+	}
+
+	// Delegate to screen
+	var cmd tea.Cmd
+	var screenModel tea.Model
+	screenModel, cmd = m.investmentsScreen.Update(msg)
+	m.investmentsScreen = screenModel.(*screens.InvestmentsScreen)
+	return m, cmd
+}
+
+func (m Model) updateInvestmentModal(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.investmentModalOpen = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate
+		if err := m.investmentModal.Validate(); err != nil {
+			m.investmentModal.SetError(err)
+			return m, nil
+		}
+
+		// Get values
+		fi, err := m.investmentModal.GetValues()
+		if err != nil {
+			m.investmentModal.SetError(err)
+			return m, nil
+		}
+
+		// Update config
+		m.config.ForcedInvestments = fi
+
+		// Save to YAML
+		if err := config.Save(m.config, m.configPath); err != nil {
+			m.investmentModal.SetError(fmt.Errorf("failed to save: %w", err))
+			return m, nil
+		}
+
+		// Close modal
+		m.investmentModalOpen = false
+		m.err = nil
+
+		// Update screen data
+		m.investmentsScreen.UpdateData(m.config)
+
+		// Re-simulate
+		m.loading = true
+		return m, runSimulation(m.config)
+	}
+
+	// Delegate to modal
+	var cmd tea.Cmd
+	m.investmentModal, cmd = m.investmentModal.Update(msg)
 	return m, cmd
 }
 

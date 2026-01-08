@@ -74,6 +74,10 @@ func (m Model) View() string {
 				if m.debtsScreen != nil {
 					content = m.debtsScreen.View()
 				}
+			case screens.SubsectionInvestments:
+				if m.investmentsScreen != nil {
+					content = m.investmentsScreen.View()
+				}
 			case screens.SubsectionPlugins:
 				if m.pluginsScreen != nil {
 					content = m.pluginsScreen.View()
@@ -145,6 +149,11 @@ func (m Model) View() string {
 		return m.renderDebtModal(view)
 	}
 
+	// Show investment modal if open
+	if m.investmentModalOpen {
+		return m.renderInvestmentModal(view)
+	}
+
 	// Show plugin modal if open
 	if m.pluginModalOpen {
 		return m.renderPluginModal(view)
@@ -179,6 +188,12 @@ func (m Model) renderFooter() string {
 			subsection := m.configScreen.GetSubsection()
 			if subsection == screens.SubsectionGeneral {
 				hints = "e: edit | Esc: back"
+			} else if subsection == screens.SubsectionInvestments {
+				if m.config.ForcedInvestments == nil {
+					hints = "a: add config | Esc: back"
+				} else {
+					hints = "e: edit | d: delete | Esc: back"
+				}
 			} else if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome || subsection == screens.SubsectionExpenses || subsection == screens.SubsectionPurchases || subsection == screens.SubsectionDebts || subsection == screens.SubsectionPlugins {
 				hints = "a: add | e: edit | d: delete | j/k: navigate | Esc: back"
 			} else {
@@ -329,6 +344,20 @@ func (m Model) renderConfigPurchaseModal(background string) string {
 // renderDebtModal renders the debt modal as an overlay
 func (m Model) renderDebtModal(background string) string {
 	modalView := m.debtModal.View()
+	return lipgloss.Place(
+		m.windowWidth,
+		m.windowHeight,
+		lipgloss.Center,
+		lipgloss.Center,
+		modalView,
+		lipgloss.WithWhitespaceChars("░"),
+		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
+	)
+}
+
+// renderInvestmentModal renders the investment modal as an overlay
+func (m Model) renderInvestmentModal(background string) string {
+	modalView := m.investmentModal.View()
 	return lipgloss.Place(
 		m.windowWidth,
 		m.windowHeight,
