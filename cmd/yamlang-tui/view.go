@@ -1,0 +1,210 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/charmbracelet/lipgloss"
+	"github.com/yfernandes/yamlang/cmd/yamlang-tui/formatting"
+	"github.com/yfernandes/yamlang/cmd/yamlang-tui/screens"
+)
+
+// View renders the TUI
+func (m Model) View() string {
+	if !m.ready {
+		return "Initializing..."
+	}
+
+	// Show loading overlay during re-simulation
+	if m.loading {
+		return m.renderLoading()
+	}
+
+	// Build the view
+	var content string
+
+	// Header
+	header := m.renderHeader()
+
+	// Content based on current screen
+	switch m.currentScreen {
+	case ScreenTimeline:
+		if m.timeline != nil {
+			content = m.timeline.View()
+		} else {
+			content = "Timeline not initialized"
+		}
+
+	case ScreenPurchases:
+		if m.purchases != nil {
+			content = m.purchases.View()
+		} else {
+			content = "Purchases not initialized"
+		}
+
+	case ScreenConfig:
+		if m.configScreen != nil {
+			subsection := m.configScreen.GetSubsection()
+
+			switch subsection {
+			case screens.SubsectionAccounts:
+				if m.accountsScreen != nil {
+					content = m.accountsScreen.View()
+				}
+			default:
+				content = m.configScreen.View()
+			}
+		} else {
+			content = "Config screen not initialized"
+		}
+
+	case ScreenHelp:
+		content = "Help screen - TODO: Phase 4"
+	}
+
+	// Footer
+	footer := m.renderFooter()
+
+	// Combine all sections
+	view := lipgloss.JoinVertical(
+		lipgloss.Left,
+		header,
+		content,
+		footer,
+	)
+
+	// Show edit overlay if in edit mode
+	if m.editMode {
+		return m.renderEditOverlay(view)
+	}
+
+	// Show purchase modal if open
+	if m.purchaseModalOpen {
+		return m.renderPurchaseModal(view)
+	}
+
+	// Show account modal if open
+	if m.accountModalOpen {
+		return m.renderAccountModal(view)
+	}
+
+	return view
+}
+
+// renderHeader renders the top header bar
+func (m Model) renderHeader() string {
+	totalBalance := m.projection.GetTotalBalance()
+	title := fmt.Sprintf("YAMLANG TUI | Total Balance: %s", formatting.FormatCurrency(totalBalance))
+	return headerBarStyle.Width(m.windowWidth).Render(title)
+}
+
+// renderFooter renders the bottom status bar
+func (m Model) renderFooter() string {
+	var screenName string
+	var hints string
+
+	switch m.currentScreen {
+	case ScreenTimeline:
+		screenName = "Timeline"
+		hints = "j/k: navigate | e: edit horizon | Tab: switch view | q: quit"
+	case ScreenPurchases:
+		screenName = "Purchases"
+		hints = "j/k: navigate | h/l: collapse/expand | e: edit | g/G: top/bottom | Tab: switch view | q: quit"
+	case ScreenConfig:
+		screenName = "Configuration"
+		
+		if m.configScreen != nil && m.configScreen.GetSubsection() == screens.SubsectionAccounts {
+			hints = "a: add | e: edit | d: delete | j/k: navigate | Esc: back"
+		} else {
+			hints = "1-0: select subsection | j/k: navigate | Enter: select | Tab: switch view | q: quit"
+		}
+	case ScreenHelp:
+		screenName = "Help"
+		hints = "Tab: back | q: quit"
+	}
+
+	months := len(m.projection.Months)
+	status := fmt.Sprintf("%s | %d months | %s", screenName, months, hints)
+
+	// Show error if present
+	if m.err != nil {
+		status = errorStyle.Render(fmt.Sprintf("Error: %v", m.err))
+	}
+
+	return statusBarStyle.Width(m.windowWidth).Render(status)
+}
+
+// renderEditOverlay renders the edit dialog as an overlay
+func (m Model) renderEditOverlay(background string) string {
+	// Create a centered box for the editor
+	dialog := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(lipgloss.Color("205")).
+		Padding(1, 2).
+		Width(40).
+		Render(m.editor.View())
+
+	// Place the dialog in the center of the screen
+	return lipgloss.Place(
+		m.windowWidth,
+		m.windowHeight,
+		lipgloss.Center,
+		lipgloss.Center,
+		dialog,
+		lipgloss.WithWhitespaceChars("░"),
+		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
+	)
+}
+
+// renderPurchaseModal renders the purchase modal as an overlay
+func (m Model) renderPurchaseModal(background string) string {
+	// The modal already handles its own centering and styling
+	modalView := m.purchaseModal.View()
+
+	// Add a dimmed background
+	return lipgloss.Place(
+		m.windowWidth,
+		m.windowHeight,
+		lipgloss.Center,
+		lipgloss.Center,
+		modalView,
+		lipgloss.WithWhitespaceChars("░"),
+		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
+	)
+}
+
+// renderAccountModal renders the account modal as an overlay
+func (m Model) renderAccountModal(background string) string {
+	modalView := m.accountModal.View()
+	return lipgloss.Place(
+		m.windowWidth,
+		m.windowHeight,
+		lipgloss.Center,
+		lipgloss.Center,
+		modalView,
+		lipgloss.WithWhitespaceChars("░"),
+		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
+	)
+}
+
+// renderLoading renders a loading indicator during re-simulation
+func (m Model) renderLoading() string {
+	loading := loadingStyle.Render("⏳ Re-simulating...")
+	hint := lipgloss.NewStyle().
+		Foreground(lipgloss.Color("241")).
+		Render("Please wait...")
+
+	content := lipgloss.JoinVertical(
+		lipgloss.Center,
+		loading,
+		"",
+		hint,
+	)
+
+	return lipgloss.Place(
+		m.windowWidth,
+		m.windowHeight,
+		lipgloss.Center,
+		lipgloss.Center,
+		content,
+	)
+}

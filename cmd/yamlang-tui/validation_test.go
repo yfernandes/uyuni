@@ -1,0 +1,97 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/yfernandes/yamlang/internal/config"
+)
+
+func TestCanDeleteAccount(t *testing.T) {
+	cfg := &config.Config{
+		Accounts: map[string]config.Account{
+			"acc1": {},
+			"acc2": {},
+		},
+		Income: map[string]config.Income{
+			"inc1": {Account: "acc1"},
+		},
+		Debts: map[string]config.Debt{
+			"debt1": {Account: "acc1"},
+		},
+		Expenses: map[string]config.ExpenseNode{
+			"exp1": {Account: "acc1"},
+			"exp2": {
+				Account: "acc2",
+				Children: map[string]config.ExpenseNode{
+					"subexp1": {Account: "acc1"},
+				},
+			},
+		},
+		Purchases: config.PurchasesSection{
+			Items: map[string]config.PurchaseNode{
+				"pur1": {Account: "acc1"},
+			},
+		},
+	}
+
+	// Case 1: Used by Income
+	can, reason := CanDeleteAccount(cfg, "acc1")
+	if can {
+		t.Error("Should not be able to delete account used by income")
+	}
+	if reason == "" {
+		t.Error("Expected reason for failure")
+	}
+
+	// Remove income dependency
+	delete(cfg.Income, "inc1")
+
+	// Case 2: Used by Debt
+	can, reason = CanDeleteAccount(cfg, "acc1")
+	if can {
+		t.Error("Should not be able to delete account used by debt")
+	}
+
+	// Remove debt dependency
+	delete(cfg.Debts, "debt1")
+
+	// Case 3: Used by Expense (top level)
+	can, reason = CanDeleteAccount(cfg, "acc1")
+	if can {
+		t.Error("Should not be able to delete account used by expense")
+	}
+
+	// Remove top level expense dependency
+	delete(cfg.Expenses, "exp1")
+
+	// Case 4: Used by Expense (nested)
+	can, reason = CanDeleteAccount(cfg, "acc1")
+	if can {
+		t.Error("Should not be able to delete account used by nested expense")
+	}
+
+	// Remove nested expense dependency
+	delete(cfg.Expenses, "exp2")
+
+	// Case 5: Used by Purchase
+	can, reason = CanDeleteAccount(cfg, "acc1")
+	if can {
+		t.Error("Should not be able to delete account used by purchase")
+	}
+
+	// Remove purchase dependency
+	delete(cfg.Purchases.Items, "pur1")
+
+	// Case 6: Safe to delete
+	can, reason = CanDeleteAccount(cfg, "acc1")
+	if !can {
+		t.Errorf("Should be able to delete unused account: %s", reason)
+	}
+
+	// Case 7: Last account
+	delete(cfg.Accounts, "acc2")
+	can, reason = CanDeleteAccount(cfg, "acc1")
+	if can {
+		t.Error("Should not be able to delete last account")
+	}
+}

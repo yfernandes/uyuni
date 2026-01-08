@@ -1,0 +1,77 @@
+package main
+
+import (
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/yfernandes/yamlang/cmd/yamlang-tui/components"
+	"github.com/yfernandes/yamlang/cmd/yamlang-tui/screens"
+	"github.com/yfernandes/yamlang/internal/config"
+	"github.com/yfernandes/yamlang/pkg/yamlang"
+)
+
+// Screen represents different views in the TUI
+type Screen string
+
+const (
+	ScreenTimeline  Screen = "timeline"
+	ScreenPurchases Screen = "purchases"
+	ScreenConfig    Screen = "config"
+	ScreenHelp      Screen = "help"
+)
+
+// Model is the root Bubble Tea model
+type Model struct {
+	// Core Data
+	configPath string
+	config     *config.Config
+	projection *yamlang.ProjectionResult
+
+	// UI State
+	currentScreen Screen
+	timeline      *screens.TimelineScreen
+	purchases     *screens.PurchasesScreen
+	configScreen  *screens.ConfigScreen
+
+	// Edit Mode
+	editMode  bool
+	editField EditableField
+	editor    components.EditorModel
+
+	// Purchase Modal
+	purchaseModalOpen bool
+	purchaseModal     components.PurchaseModalModel
+
+	// Accounts subsection
+	accountsScreen   *screens.AccountsScreen
+	accountModalOpen bool
+	accountModal     components.AccountModalModel
+
+	// Window dimensions
+	windowWidth  int
+	windowHeight int
+
+	// Keybindings
+	keys KeyMap
+
+	// State
+	err     error
+	loading bool
+	ready   bool
+}
+
+// NewModel creates a new root model
+func NewModel(configPath string, cfg *config.Config, projection *yamlang.ProjectionResult) Model {
+	return Model{
+		configPath:    configPath,
+		config:        cfg,
+		projection:    projection,
+		currentScreen: ScreenTimeline,
+		keys:          DefaultKeyMap(),
+		editMode:      false,
+		ready:         false,
+	}
+}
+
+// Init initializes the model
+func (m Model) Init() tea.Cmd {
+	return nil
+}

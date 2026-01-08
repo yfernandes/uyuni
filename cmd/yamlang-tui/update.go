@@ -1,0 +1,463 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/yfernandes/yamlang/cmd/yamlang-tui/components"
+	"github.com/yfernandes/yamlang/cmd/yamlang-tui/screens"
+	"github.com/yfernandes/yamlang/internal/config"
+)
+
+// Update handles all events and updates the model
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.KeyMsg:
+		// Purchase modal handling (highest priority)
+		if m.purchaseModalOpen {
+			return m.updatePurchaseModal(msg)
+		}
+
+		// Edit mode handling
+		if m.editMode {
+			return m.updateEditMode(msg)
+		}
+
+		// Global keybindings (when not in edit mode or modal)
+		switch msg.String() {
+		case "ctrl+c", "q":
+			return m, tea.Quit
+
+		case "tab":
+			// Cycle through screens: Timeline → Purchases → Config → Help → Timeline
+			switch m.currentScreen {
+			case ScreenTimeline:
+				m.currentScreen = ScreenPurchases
+			case ScreenPurchases:
+				m.currentScreen = ScreenConfig
+			case ScreenConfig:
+				m.currentScreen = ScreenHelp
+			case ScreenHelp:
+				m.currentScreen = ScreenTimeline
+			}
+			return m, nil
+
+		case "e":
+			// Enter edit mode for horizon (only on timeline screen for now)
+			if m.currentScreen == ScreenTimeline && m.ready {
+				m.editMode = true
+				m.editField = FieldHorizon
+				m.editor = components.NewEditor(
+					"horizon",
+					strconv.Itoa(m.config.General.HorizonMonths),
+					components.ValidateHorizon,
+				)
+				return m, m.editor.Init()
+			}
+
+			// Open purchase modal on purchases screen
+			if m.currentScreen == ScreenPurchases && m.ready && m.purchases != nil {
+				selectedPurchase := m.purchases.GetSelectedPurchase()
+				if selectedPurchase != nil {
+					m.purchaseModalOpen = true
+					m.purchaseModal = components.NewPurchaseModal(
+						selectedPurchase,
+						m.windowWidth,
+						m.windowHeight,
+					)
+					return m, m.purchaseModal.Init()
+				}
+			}
+
+		case "?":
+			// TODO: Switch to help screen when implemented
+			return m, nil
+		}
+
+		// Delegate to current screen
+		if m.ready {
+			return m.updateCurrentScreen(msg)
+		}
+
+	case tea.WindowSizeMsg:
+		m.windowWidth = msg.Width
+		m.windowHeight = msg.Height
+
+		// Initialize screens on first window size message
+		if !m.ready {
+			m.timeline = screens.NewTimelineScreen(m.projection, msg.Width, msg.Height)
+			m.purchases = screens.NewPurchasesScreen(m.projection, msg.Width, msg.Height)
+			m.configScreen = screens.NewConfigScreen(msg.Width, msg.Height)
+
+			// Add subsection screens
+			m.accountsScreen = screens.NewAccountsScreen(m.config, msg.Width, msg.Height)
+
+			m.ready = true
+		} else {
+			// Update screen sizes
+			if m.timeline != nil {
+				m.timeline.SetSize(msg.Width, msg.Height)
+			}
+			if m.purchases != nil {
+				m.purchases.SetSize(msg.Width, msg.Height)
+			}
+			if m.configScreen != nil {
+				m.configScreen.SetSize(msg.Width, msg.Height)
+			}
+			// Update subsection screens
+			if m.accountsScreen != nil {
+				m.accountsScreen.SetSize(msg.Width, msg.Height)
+			}
+
+			// Update modal size if open
+			if m.purchaseModalOpen {
+				m.purchaseModal.SetSize(msg.Width, msg.Height)
+			}
+		}
+		return m, nil
+
+	case ProjectionLoadedMsg:
+		// Re-simulation completed, update all screens
+		m.projection = msg.Result
+		m.loading = false
+		m.err = nil
+
+		// Update all screens with new data
+		if m.timeline != nil {
+			m.timeline.UpdateData(m.projection)
+		}
+		if m.purchases != nil {
+			m.purchases.UpdateData(m.projection)
+		}
+		return m, nil
+
+	case ErrorMsg:
+		// Error occurred during re-simulation
+		m.err = msg.Err
+		m.loading = false
+		return m, nil
+	}
+
+	return m, nil
+}
+
+// updateCurrentScreen delegates events to the active screen
+func (m Model) updateCurrentScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
+	var cmd tea.Cmd
+
+	switch m.currentScreen {
+	case ScreenTimeline:
+		if m.timeline != nil {
+			var timelineModel tea.Model
+			timelineModel, cmd = m.timeline.Update(msg)
+			m.timeline = timelineModel.(*screens.TimelineScreen)
+		}
+
+	case ScreenPurchases:
+		if m.purchases != nil {
+			var purchasesModel tea.Model
+			purchasesModel, cmd = m.purchases.Update(msg)
+			m.purchases = purchasesModel.(*screens.PurchasesScreen)
+		}
+
+	case ScreenConfig:
+		if m.configScreen != nil {
+			// Check which subsection is active
+			subsection := m.configScreen.GetSubsection()
+
+			switch subsection {
+			case screens.SubsectionAccounts:
+				return m.updateAccountsScreen(msg)
+			default:
+				var configModel tea.Model
+				configModel, cmd = m.configScreen.Update(msg)
+				m.configScreen = configModel.(*screens.ConfigScreen)
+			}
+		}
+
+	case ScreenHelp:
+		// TODO: Implement help screen in Phase 4
+	}
+
+	return m, cmd
+}
+
+// updateEditMode handles events when in edit mode
+func (m Model) updateEditMode(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		// Cancel edit mode
+		m.editMode = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate and save
+		if err := m.editor.Validate(); err != nil {
+			m.editor.SetError(err)
+			return m, nil
+		}
+
+		// Update config based on field
+		value := m.editor.Value()
+		switch m.editField {
+		case FieldHorizon:
+			horizon, err := strconv.Atoi(value)
+			if err != nil {
+				m.editor.SetError(fmt.Errorf("invalid number: %w", err))
+				return m, nil
+			}
+			m.config.General.HorizonMonths = horizon
+
+		case FieldStartMonth:
+			m.config.General.StartMonth = value
+		}
+
+		// Exit edit mode
+		m.editMode = false
+		m.err = nil
+
+		// Trigger re-simulation asynchronously
+		m.loading = true
+		return m, runSimulation(m.config)
+	}
+
+	// Delegate to editor
+	var cmd tea.Cmd
+	m.editor, cmd = m.editor.Update(msg)
+	return m, cmd
+}
+
+// updatePurchaseModal handles events when purchase modal is open
+func (m Model) updatePurchaseModal(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		// Close modal without saving
+		m.purchaseModalOpen = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate and save
+		if err := m.purchaseModal.Validate(); err != nil {
+			m.purchaseModal.SetError(err)
+			return m, nil
+		}
+
+		// Get the edited values
+		label, cost, priority, err := m.purchaseModal.GetValues()
+		if err != nil {
+			m.purchaseModal.SetError(err)
+			return m, nil
+		}
+
+		// Update the purchase in the config
+		selectedPurchase := m.purchases.GetSelectedPurchase()
+		if selectedPurchase != nil {
+			// Find and update the purchase in the config tree
+			purchaseID := selectedPurchase.ID
+			if updatePurchaseInConfig(m.config.Purchases.Items, purchaseID, label, cost, priority) {
+				// Save config to YAML
+				if err := config.Save(m.config, m.configPath); err != nil {
+					m.purchaseModal.SetError(fmt.Errorf("failed to save config: %w", err))
+					return m, nil
+				}
+
+				// Close modal
+				m.purchaseModalOpen = false
+				m.err = nil
+
+				// Trigger re-simulation with updated config
+				m.loading = true
+				return m, runSimulation(m.config)
+			} else {
+				m.purchaseModal.SetError(fmt.Errorf("purchase '%s' not found in config", purchaseID))
+				return m, nil
+			}
+		}
+
+		// If we couldn't find the purchase, just close
+		m.purchaseModalOpen = false
+		return m, nil
+	}
+
+	// Delegate to modal
+	var cmd tea.Cmd
+	m.purchaseModal, cmd = m.purchaseModal.Update(msg)
+	return m, cmd
+}
+
+func (m Model) updateAccountsScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
+	// Handle modal if open
+	if m.accountModalOpen {
+		return m.updateAccountModal(msg)
+	}
+
+	// Handle screen keys
+	switch msg.String() {
+	case "esc":
+		m.configScreen.ClearSubsection()
+		return m, nil
+
+	case "a":
+		// Open create modal
+		m.accountModalOpen = true
+		m.accountModal = components.NewAccountModal(
+			components.ModalCreate,
+			nil,
+			"",
+			m.windowWidth,
+			m.windowHeight,
+		)
+		return m, m.accountModal.Init()
+
+	case "e":
+		// Open edit modal
+		selectedID := m.accountsScreen.GetSelectedID()
+		if selectedID != "" {
+			if account, exists := m.config.Accounts[selectedID]; exists {
+				m.accountModalOpen = true
+				m.accountModal = components.NewAccountModal(
+					components.ModalEdit,
+					&account,
+					selectedID,
+					m.windowWidth,
+					m.windowHeight,
+				)
+				return m, m.accountModal.Init()
+			}
+		}
+
+	case "d":
+		// Delete with validation
+		selectedID := m.accountsScreen.GetSelectedID()
+		if selectedID != "" {
+			// Check if can delete
+			if can, reason := CanDeleteAccount(m.config, selectedID); !can {
+				m.err = fmt.Errorf("cannot delete: %s", reason)
+				return m, nil
+			}
+
+			// Delete from config
+			delete(m.config.Accounts, selectedID)
+
+			// Save and re-simulate
+			if err := config.Save(m.config, m.configPath); err != nil {
+				m.err = fmt.Errorf("failed to save: %w", err)
+				return m, nil
+			}
+
+			m.loading = true
+			return m, runSimulation(m.config)
+		}
+	}
+
+	// Delegate to screen
+	var cmd tea.Cmd
+	var screenModel tea.Model
+	screenModel, cmd = m.accountsScreen.Update(msg)
+	m.accountsScreen = screenModel.(*screens.AccountsScreen)
+	return m, cmd
+}
+
+func (m Model) updateAccountModal(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.accountModalOpen = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate
+		if err := m.accountModal.Validate(); err != nil {
+			m.accountModal.SetError(err)
+			return m, nil
+		}
+
+		// Get values
+		accountID, account, err := m.accountModal.GetValues()
+		if err != nil {
+			m.accountModal.SetError(err)
+			return m, nil
+		}
+
+		// For create mode, check if ID already exists
+		if m.accountModal.GetMode() == components.ModalCreate {
+			if _, exists := m.config.Accounts[accountID]; exists {
+				m.accountModal.SetError(fmt.Errorf("account '%s' already exists", accountID))
+				return m, nil
+			}
+		}
+
+		// Update config
+		m.config.Accounts[accountID] = account
+
+		// Save to YAML
+		if err := config.Save(m.config, m.configPath); err != nil {
+			m.accountModal.SetError(fmt.Errorf("failed to save: %w", err))
+			return m, nil
+		}
+
+		// Close modal
+		m.accountModalOpen = false
+		m.err = nil
+
+		// Update screen data
+		m.accountsScreen.UpdateData(m.config)
+
+		// Re-simulate
+		m.loading = true
+		return m, runSimulation(m.config)
+	}
+
+	// Delegate to modal
+	var cmd tea.Cmd
+	m.accountModal, cmd = m.accountModal.Update(msg)
+	return m, cmd
+}
+
+// updatePurchaseInConfig recursively searches for a purchase by ID and updates it
+// The ID is a dot-separated path like "purchases.gadgets.laptop"
+func updatePurchaseInConfig(items map[string]config.PurchaseNode, id string, label string, cost float64, priority int) bool {
+	// Strip "purchases." prefix if present (since we're already in Purchases.Items)
+	// Also strip "purchases.purchases." if it's duplicated
+	id = strings.TrimPrefix(id, "purchases.purchases.")
+	id = strings.TrimPrefix(id, "purchases.")
+
+	// Split the ID into path components
+	parts := strings.Split(id, ".")
+	if len(parts) == 0 {
+		return false
+	}
+
+	// Navigate to the target node
+	currentItems := items
+	for i := 0; i < len(parts)-1; i++ {
+		node, exists := currentItems[parts[i]]
+		if !exists {
+			return false
+		}
+		if len(node.Children) == 0 {
+			return false // Path leads to a leaf node, can't continue
+		}
+		currentItems = node.Children
+	}
+
+	// Update the final node
+	finalKey := parts[len(parts)-1]
+	if node, exists := currentItems[finalKey]; exists {
+		node.Label = label
+		node.Cost = cost
+		if node.Priority == nil {
+			node.Priority = &config.Priority{}
+		}
+		node.Priority.Level = priority
+		node.Priority.Mode = "absolute" // Keep as absolute for simplicity
+		currentItems[finalKey] = node
+		return true
+	}
+
+	return false
+}
