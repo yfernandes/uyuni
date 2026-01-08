@@ -1,8 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/yfernandes/yamlang/internal/config"
+	"github.com/yfernandes/yamlang/internal/domain"
+	"github.com/yfernandes/yamlang/internal/engine"
 )
 
 // Version information (set via ldflags during build)
@@ -13,26 +19,49 @@ var (
 )
 
 func main() {
-	fmt.Println("YAMLANG TUI - Terminal UI")
-	fmt.Printf("Version: %s (commit: %s, built: %s)\n", Version, GitCommit, BuildTime)
-	fmt.Println()
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "YAMLANG TUI - Terminal User Interface")
+		fmt.Fprintf(os.Stderr, "Version: %s (commit: %s, built: %s)\n\n", Version, GitCommit, BuildTime)
+		fmt.Fprintln(os.Stderr, "Usage: yamlang-tui <config.yaml>")
+		fmt.Fprintln(os.Stderr, "\nExample:")
+		fmt.Fprintln(os.Stderr, "  yamlang-tui examples/configs/minimal.yaml")
+		os.Exit(1)
+	}
 
-	// TODO: Implement Bubble Tea TUI
-	// This will be a beautiful interactive terminal interface for:
-	// - Navigating through monthly projections
-	// - Viewing purchase priority lists
-	// - Exploring "what if" scenarios
-	// - Visualizing account balances over time
+	configPath := os.Args[1]
 
-	fmt.Println("🚧 TUI not yet implemented...")
-	fmt.Println()
-	fmt.Println("The TUI will provide:")
-	fmt.Println("  📊 Monthly projection timeline")
-	fmt.Println("  🎯 Priority-sorted purchase list")
-	fmt.Println("  💰 Account balance charts")
-	fmt.Println("  🔮 What-if scenario explorer")
-	fmt.Println()
-	fmt.Println("For now, use yamlang-cli")
+	// Load config
+	cfg, err := config.LoadFile(configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
+		os.Exit(1)
+	}
 
-	os.Exit(0)
+	// Compile domain model
+	compiler := domain.NewCompiler()
+	model, err := compiler.Compile(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error compiling model: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Run simulation
+	eng := engine.NewEngine(engine.Dependencies{})
+	result, err := eng.Run(context.Background(), model)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Transform result
+	projection := transformResult(result)
+
+	// Create and run the TUI
+	tuiModel := NewModel(configPath, cfg, projection)
+	p := tea.NewProgram(tuiModel, tea.WithAltScreen())
+
+	if _, err := p.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error running TUI: %v\n", err)
+		os.Exit(1)
+	}
 }
