@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/yfernandes/yamlang/cmd/yamlang-tui/formatting"
@@ -25,97 +26,76 @@ func (m Model) View() string {
 	// Header
 	header := m.renderHeader()
 
-	// Content based on current screen
-	switch m.currentScreen {
-	case ScreenTimeline:
-		if m.timeline != nil {
-			content = m.timeline.View()
-		} else {
-			content = "Timeline not initialized"
-		}
+	// Content (always config screen)
+	if m.configScreen != nil {
+		subsection := m.configScreen.GetSubsection()
 
-	case ScreenPurchases:
-		if m.purchases != nil {
-			content = m.purchases.View()
-		} else {
-			content = "Purchases not initialized"
-		}
-
-	case ScreenConfig:
-		if m.configScreen != nil {
-			subsection := m.configScreen.GetSubsection()
-
-			switch subsection {
-			case screens.SubsectionGeneral:
-				if m.generalScreen != nil {
-					content = m.generalScreen.View()
-				}
-			case screens.SubsectionAccounts:
-				if m.accountsScreen != nil {
-					content = m.accountsScreen.View()
-				}
-			case screens.SubsectionEvents:
-				if m.eventsScreen != nil {
-					content = m.eventsScreen.View()
-				}
-			case screens.SubsectionIncome:
-				if m.incomeScreen != nil {
-					content = m.incomeScreen.View()
-				}
-			case screens.SubsectionExpenses:
-				if m.expensesScreen != nil {
-					content = m.expensesScreen.View()
-				}
-			case screens.SubsectionPurchases:
-				if m.configPurchasesScreen != nil {
-					content = m.configPurchasesScreen.View()
-				}
-			case screens.SubsectionDebts:
-				if m.debtsScreen != nil {
-					content = m.debtsScreen.View()
-				}
-			case screens.SubsectionInvestments:
-				if m.investmentsScreen != nil {
-					content = m.investmentsScreen.View()
-				}
-			case screens.SubsectionPlugins:
-				if m.pluginsScreen != nil {
-					content = m.pluginsScreen.View()
-				}
-			case screens.SubsectionMeta:
-				if m.metaScreen != nil {
-					content = m.metaScreen.View()
-				}
-			default:
-				content = m.configScreen.View()
+		switch subsection {
+		case screens.SubsectionGeneral:
+			// Don't show table if modal is open
+			if !m.generalModalOpen && m.generalScreen != nil {
+				content = m.generalScreen.View()
 			}
-		} else {
-			content = "Config screen not initialized"
+		case screens.SubsectionAccounts:
+			if m.accountsScreen != nil {
+				content = m.accountsScreen.View()
+			}
+		case screens.SubsectionEvents:
+			if m.eventsScreen != nil {
+				content = m.eventsScreen.View()
+			}
+		case screens.SubsectionIncome:
+			if m.incomeScreen != nil {
+				content = m.incomeScreen.View()
+			}
+		case screens.SubsectionExpenses:
+			if m.expensesScreen != nil {
+				content = m.expensesScreen.View()
+			}
+		case screens.SubsectionPurchases:
+			if m.configPurchasesScreen != nil {
+				content = m.configPurchasesScreen.View()
+			}
+		case screens.SubsectionDebts:
+			if m.debtsScreen != nil {
+				content = m.debtsScreen.View()
+			}
+		case screens.SubsectionInvestments:
+			// Don't show table if modal is open
+			if !m.investmentModalOpen && m.investmentsScreen != nil {
+				content = m.investmentsScreen.View()
+			}
+		case screens.SubsectionPlugins:
+			if m.pluginsScreen != nil {
+				content = m.pluginsScreen.View()
+			}
+		case screens.SubsectionMeta:
+			if m.metaScreen != nil {
+				content = m.metaScreen.View()
+			}
+		default:
+			content = m.configScreen.View()
 		}
-
-	case ScreenHelp:
-		content = "Help screen - TODO: Phase 4"
+	} else {
+		content = "Config screen not initialized"
 	}
 
 	// Footer
 	footer := m.renderFooter()
 
-	// Combine all sections
-	view := lipgloss.JoinVertical(
+	// Combine header and content
+	mainContent := lipgloss.JoinVertical(
 		lipgloss.Left,
 		header,
 		content,
-		footer,
 	)
+
+	// Build final view with main content at top and footer pinned at bottom
+	view := m.buildLayoutWithPinnedFooter(mainContent, footer)
 
 	// Show edit overlay if in edit mode
 	if m.editMode {
 		return m.renderEditOverlay(view)
-	}
-
-	// Show purchase modal if open
-	if m.purchaseModalOpen {
-		return m.renderPurchaseModal(view)
 	}
 
 	// Show general modal if open
@@ -138,9 +118,19 @@ func (m Model) View() string {
 		return m.renderIncomeModal(view)
 	}
 
+	// Show expense add modal if open
+	if m.expenseAddModalOpen {
+		return m.renderExpenseAddModal(view)
+	}
+
 	// Show expense modal if open
 	if m.expenseModalOpen {
 		return m.renderExpenseModal(view)
+	}
+
+	// Show purchase add modal if open
+	if m.purchaseAddModalOpen {
+		return m.renderPurchaseAddModal(view)
 	}
 
 	// Show purchase config modal if open
@@ -180,40 +170,31 @@ func (m Model) renderHeader() string {
 
 // renderFooter renders the bottom status bar
 func (m Model) renderFooter() string {
-	var screenName string
+	screenName := "Configuration"
 	var hints string
 
-	switch m.currentScreen {
-	case ScreenTimeline:
-		screenName = "Timeline"
-		hints = "j/k: navigate | e: edit horizon | Tab: switch view | q: quit"
-	case ScreenPurchases:
-		screenName = "Purchases"
-		hints = "j/k: navigate | h/l: collapse/expand | e: edit | g/G: top/bottom | Tab: switch view | q: quit"
-	case ScreenConfig:
-		screenName = "Configuration"
-		
-		if m.configScreen != nil {
-			subsection := m.configScreen.GetSubsection()
-			if subsection == screens.SubsectionGeneral {
-				hints = "e: edit | Esc: back"
-			} else if subsection == screens.SubsectionInvestments {
-				if m.config.ForcedInvestments == nil {
-					hints = "a: add config | Esc: back"
-				} else {
-					hints = "e: edit | d: delete | Esc: back"
-				}
-			} else if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome || subsection == screens.SubsectionExpenses || subsection == screens.SubsectionPurchases || subsection == screens.SubsectionDebts || subsection == screens.SubsectionPlugins || subsection == screens.SubsectionMeta {
-				hints = "a: add | e: edit | d: delete | j/k: navigate | Esc: back"
+	if m.configScreen != nil {
+		subsection := m.configScreen.GetSubsection()
+		if subsection == screens.SubsectionGeneral {
+			hints = "e: edit | Esc: back"
+		} else if subsection == screens.SubsectionInvestments {
+			if m.config.ForcedInvestments == nil {
+				hints = "a: add config | Esc: back"
 			} else {
-				hints = "1-0: select subsection | j/k: navigate | Enter: select | Tab: switch view | q: quit"
+				hints = "e: edit | d: delete | Esc: back"
+			}
+		} else if subsection == screens.SubsectionAccounts || subsection == screens.SubsectionEvents || subsection == screens.SubsectionIncome || subsection == screens.SubsectionExpenses || subsection == screens.SubsectionPurchases || subsection == screens.SubsectionDebts || subsection == screens.SubsectionPlugins || subsection == screens.SubsectionMeta {
+			// For expenses and purchases, show additional hints for category creation
+			if subsection == screens.SubsectionExpenses || subsection == screens.SubsectionPurchases {
+				hints = "a: add item | c: add category | e: edit | d: delete | j/k: navigate | Esc: back"
+			} else {
+				hints = "a: add | e: edit | d: delete | j/k: navigate | Esc: back"
 			}
 		} else {
-			hints = "1-0: select subsection | j/k: navigate | Enter: select | Tab: switch view | q: quit"
+			hints = "1-0: select subsection | j/k: navigate | Enter: select | q: quit"
 		}
-	case ScreenHelp:
-		screenName = "Help"
-		hints = "Tab: back | q: quit"
+	} else {
+		hints = "1-0: select subsection | j/k: navigate | Enter: select | q: quit"
 	}
 
 	months := len(m.projection.Months)
@@ -229,181 +210,99 @@ func (m Model) renderFooter() string {
 
 // renderEditOverlay renders the edit dialog as an overlay
 func (m Model) renderEditOverlay(background string) string {
-	// Create a centered box for the editor
+	// Create a centered box for the editor with Catppuccin theme
+	catppuccinMauve := lipgloss.Color("#cba6f7")
+	catppuccinBase := lipgloss.Color("#1e1e2e")
+
 	dialog := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("205")).
+		BorderForeground(catppuccinMauve).
+		Background(catppuccinBase).
 		Padding(1, 2).
 		Width(40).
+		Foreground(lipgloss.Color("#cdd6f4")).
 		Render(m.editor.View())
 
-	// Place the dialog in the center of the screen
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		dialog,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
-}
-
-// renderPurchaseModal renders the purchase modal as an overlay
-func (m Model) renderPurchaseModal(background string) string {
-	// The modal already handles its own centering and styling
-	modalView := m.purchaseModal.View()
-
-	// Add a dimmed background
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		modalView,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
+	// Place the dialog in the center of the screen with dimmed backdrop
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, dialog)
 }
 
 // renderGeneralModal renders the general settings modal as an overlay
 func (m Model) renderGeneralModal(background string) string {
-	modalView := m.generalModal.View()
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		modalView,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.generalModal.View())
 }
 
 // renderAccountModal renders the account modal as an overlay
 func (m Model) renderAccountModal(background string) string {
-	modalView := m.accountModal.View()
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		modalView,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.accountModal.View())
 }
 
 // renderEventModal renders the event modal as an overlay
 func (m Model) renderEventModal(background string) string {
-	modalView := m.eventModal.View()
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		modalView,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.eventModal.View())
 }
 
 // renderIncomeModal renders the income modal as an overlay
 func (m Model) renderIncomeModal(background string) string {
-	modalView := m.incomeModal.View()
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		modalView,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.incomeModal.View())
 }
 
 // renderExpenseModal renders the expense modal as an overlay
 func (m Model) renderExpenseModal(background string) string {
-	modalView := m.expenseModal.View()
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		modalView,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.expenseModal.View())
+}
+
+// renderExpenseAddModal renders the expense add modal as an overlay
+func (m Model) renderExpenseAddModal(background string) string {
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.expenseAddModal.View())
+}
+
+// renderPurchaseAddModal renders the purchase add modal as an overlay
+func (m Model) renderPurchaseAddModal(background string) string {
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.purchaseAddModal.View())
 }
 
 // renderConfigPurchaseModal renders the purchase config modal as an overlay
 func (m Model) renderConfigPurchaseModal(background string) string {
-	modalView := m.configPurchaseModal.View()
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		modalView,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.configPurchaseModal.View())
 }
 
 // renderDebtModal renders the debt modal as an overlay
 func (m Model) renderDebtModal(background string) string {
-	modalView := m.debtModal.View()
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		modalView,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.debtModal.View())
 }
 
 // renderInvestmentModal renders the investment modal as an overlay
 func (m Model) renderInvestmentModal(background string) string {
-	modalView := m.investmentModal.View()
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		modalView,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.investmentModal.View())
 }
 
 // renderPluginModal renders the plugin modal as an overlay
 func (m Model) renderPluginModal(background string) string {
-	modalView := m.pluginModal.View()
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		modalView,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.pluginModal.View())
 }
 
 // renderMetaModal renders the meta modal as an overlay
 func (m Model) renderMetaModal(background string) string {
-	modalView := m.metaModal.View()
-	return lipgloss.Place(
-		m.windowWidth,
-		m.windowHeight,
-		lipgloss.Center,
-		lipgloss.Center,
-		modalView,
-		lipgloss.WithWhitespaceChars("░"),
-		lipgloss.WithWhitespaceForeground(lipgloss.Color("240")),
-	)
+	return RenderWithDimmedBackdrop(m.windowWidth, m.windowHeight, m.metaModal.View())
+}
+
+// buildLayoutWithPinnedFooter creates a layout with main content at top and footer pinned at bottom
+func (m Model) buildLayoutWithPinnedFooter(mainContent string, footer string) string {
+	// Split mainContent into lines to count them
+	lines := strings.Split(mainContent, "\n")
+	contentHeight := len(lines)
+
+	// Calculate the padding needed between content and footer
+	footerHeight := 1
+	availableHeight := m.windowHeight - contentHeight - footerHeight
+	padding := ""
+	if availableHeight > 0 {
+		padding = strings.Repeat("\n", availableHeight)
+	}
+
+	// Combine: content + padding + footer
+	return mainContent + padding + footer
 }
 
 // renderLoading renders a loading indicator during re-simulation

@@ -2,46 +2,76 @@ package main
 
 import "github.com/charmbracelet/lipgloss"
 
-// Color palette
+// Catppuccin Mocha color palette
 var (
+	// Base colors
+	catppuccinBase     = lipgloss.Color("#1e1e2e")
+	catppuccinMantle   = lipgloss.Color("#181825")
+	catppuccinCrust    = lipgloss.Color("#11111b")
+	catppuccinText     = lipgloss.Color("#cdd6f4")
+	catppuccinSubtext1 = lipgloss.Color("#bac2de")
+	catppuccinSubtext0 = lipgloss.Color("#a6adc8")
+	catppuccinOverlay2 = lipgloss.Color("#6c7086")
+	catppuccinOverlay1 = lipgloss.Color("#7f849c")
+	catppuccinOverlay0 = lipgloss.Color("#9399b2")
+
+	// Accent colors
+	catppuccinRed     = lipgloss.Color("#f38ba8")
+	catppuccinMaroon  = lipgloss.Color("#eba0ac")
+	catppuccinPeach   = lipgloss.Color("#fab387")
+	catppuccinYellow  = lipgloss.Color("#f9e2af")
+	catppuccinGreen   = lipgloss.Color("#a6e3a1")
+	catppuccinTeal    = lipgloss.Color("#94e2d5")
+	catppuccinSky     = lipgloss.Color("#89dceb")
+	catppuccinSapphire = lipgloss.Color("#74c7ec")
+	catppuccinBlue    = lipgloss.Color("#89b4fa")
+	catppuccinLavender = lipgloss.Color("#b4befe")
+	catppuccinMauve   = lipgloss.Color("#cba6f7")
+	catppuccinPink    = lipgloss.Color("#f5c2e7")
+
 	// Semantic colors
-	colorIncome       = lipgloss.Color("10")  // Green
-	colorExpense      = lipgloss.Color("9")   // Red
-	colorDebt         = lipgloss.Color("11")  // Yellow
-	colorInvestment   = lipgloss.Color("12")  // Blue
-	colorAffordable   = lipgloss.Color("10")  // Green
-	colorUnaffordable = lipgloss.Color("9")   // Red
-	colorNeutral      = lipgloss.Color("7")   // White/Gray
+	colorIncome       = catppuccinGreen   // Income
+	colorExpense      = catppuccinRed     // Expense
+	colorDebt         = catppuccinYellow  // Debt
+	colorInvestment   = catppuccinBlue    // Investment
+	colorAffordable   = catppuccinGreen   // Affordable
+	colorUnaffordable = catppuccinRed     // Unaffordable
+	colorNeutral      = catppuccinSubtext1 // Neutral text
 
 	// UI colors
-	colorBorder  = lipgloss.Color("240") // Dark gray
-	colorFocused = lipgloss.Color("205") // Pink/magenta
-	colorSubtle  = lipgloss.Color("241") // Subtle gray
+	colorBorder  = catppuccinOverlay1    // Subtle border
+	colorFocused = catppuccinMauve       // Mauve for focus
+	colorSubtle  = catppuccinOverlay0    // Subtle text
 
 	// Priority levels (gradient from low to high)
-	colorPriorityLow  = lipgloss.Color("12") // Blue
-	colorPriorityMed  = lipgloss.Color("11") // Yellow
-	colorPriorityHigh = lipgloss.Color("9")  // Red
+	colorPriorityLow  = catppuccinSapphire // Low priority - cool
+	colorPriorityMed  = catppuccinYellow   // Medium priority - warm
+	colorPriorityHigh = catppuccinRed      // High priority - hot
 )
 
 // Styles
 var (
 	// Table styles
 	tableStyle = lipgloss.NewStyle().
-			BorderStyle(lipgloss.NormalBorder()).
-			BorderForeground(colorBorder)
+			BorderStyle(lipgloss.RoundedBorder()).
+			BorderForeground(colorBorder).
+			Foreground(catppuccinText)
 
 	headerStyle = lipgloss.NewStyle().
 			Bold(true).
-			Foreground(colorFocused).
-			Background(lipgloss.Color("235"))
-
-	rowStyle = lipgloss.NewStyle().
+			Foreground(catppuccinText).
+			Background(catppuccinMantle).
 			Padding(0, 1)
 
-	focusedRowStyle = rowStyle.Copy().
-			Foreground(colorFocused).
-			Background(lipgloss.Color("238"))
+	rowStyle = lipgloss.NewStyle().
+			Padding(0, 1).
+			Foreground(catppuccinSubtext1)
+
+	focusedRowStyle = lipgloss.NewStyle().
+			Padding(0, 1).
+			Foreground(catppuccinText).
+			Background(catppuccinOverlay2).
+			Bold(true)
 
 	// Status indicators
 	affordableStyle = lipgloss.NewStyle().
@@ -60,18 +90,18 @@ var (
 
 	sectionStyle = lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.Color("14")). // Cyan
+			Foreground(catppuccinSky).
 			MarginTop(1)
 
 	// Component styles
 	statusBarStyle = lipgloss.NewStyle().
-			Foreground(colorSubtle).
-			Background(lipgloss.Color("235")).
+			Foreground(catppuccinSubtext0).
+			Background(catppuccinMantle).
 			Padding(0, 1)
 
 	headerBarStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("15")). // White
-			Background(lipgloss.Color("235")).
+			Foreground(catppuccinText).
+			Background(catppuccinMantle).
 			Padding(0, 1).
 			Bold(true)
 
@@ -107,4 +137,18 @@ func priorityColor(priority int) lipgloss.Color {
 		return colorPriorityMed
 	}
 	return colorPriorityHigh
+}
+
+// RenderWithDimmedBackdrop renders a modal with a beautiful dimmed backdrop
+func RenderWithDimmedBackdrop(width, height int, modalContent string) string {
+	// Use a soft backdrop character and dark overlay color for elegant dimming
+	return lipgloss.Place(
+		width,
+		height,
+		lipgloss.Center,
+		lipgloss.Center,
+		modalContent,
+		lipgloss.WithWhitespaceChars("·"),
+		lipgloss.WithWhitespaceForeground(catppuccinOverlay0),
+	)
 }

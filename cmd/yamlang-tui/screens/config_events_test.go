@@ -22,9 +22,9 @@ func TestNewEventsScreen(t *testing.T) {
 		t.Fatal("NewEventsScreen returned nil")
 	}
 
-	// Verify rows
-	if len(screen.table.Rows()) != 1 {
-		t.Errorf("Expected 1 row, got %d", len(screen.table.Rows()))
+	// Verify items
+	if len(screen.items) != 1 {
+		t.Errorf("Expected 1 item, got %d", len(screen.items))
 	}
 }
 

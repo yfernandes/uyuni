@@ -63,7 +63,7 @@ func NewGeneralModal(cfg *config.General, width, height int) GeneralModalModel {
 	inputs[generalFieldLocale].SetValue(cfg.Locale)
 
 	return GeneralModalModel{
-		BaseModal: NewBaseModal(ModalEdit, inputs, generalFieldLocale+1, width, height), // No advanced fields for now, show all
+		BaseModal: NewBaseModal(ModalEdit, inputs, generalFieldLocale+1, width, height),
 	}
 }
 
@@ -78,7 +78,7 @@ func (m GeneralModalModel) Update(msg tea.Msg) (GeneralModalModel, tea.Cmd) {
 }
 
 func (m GeneralModalModel) View() string {
-	title := "Edit General Settings"
+	title := "⚙ General Settings"
 
 	inputs := m.GetInputs()
 
@@ -98,8 +98,13 @@ func (m GeneralModalModel) View() string {
 	return m.RenderBox(title, content)
 }
 
-func (m *GeneralModalModel) Validate() error {
+func (m GeneralModalModel) Validate() error {
 	inputs := m.GetInputs()
+
+	// Validate User
+	if inputs[generalFieldUser].Value() == "" {
+		return fmt.Errorf("user name is required")
+	}
 
 	// Validate Currency
 	currency := inputs[generalFieldCurrency].Value()
@@ -123,20 +128,19 @@ func (m *GeneralModalModel) Validate() error {
 	return nil
 }
 
-func (m *GeneralModalModel) GetValues() (config.General, error) {
-	inputs := m.GetInputs()
+func (m GeneralModalModel) GetValues() (config.General, error) {
+	if err := m.Validate(); err != nil {
+		return config.General{}, err
+	}
 
+	inputs := m.GetInputs()
 	horizon, _ := strconv.Atoi(inputs[generalFieldHorizon].Value())
 
 	return config.General{
-		User:          inputs[generalFieldUser].Value(),
-		BaseCurrency:  inputs[generalFieldCurrency].Value(),
-		StartMonth:    inputs[generalFieldStartMonth].Value(),
+		User:         inputs[generalFieldUser].Value(),
+		BaseCurrency: inputs[generalFieldCurrency].Value(),
+		StartMonth:   inputs[generalFieldStartMonth].Value(),
 		HorizonMonths: horizon,
-		Locale:        inputs[generalFieldLocale].Value(),
+		Locale:       inputs[generalFieldLocale].Value(),
 	}, nil
-}
-
-func (m *GeneralModalModel) SetSize(width, height int) {
-	m.BaseModal.SetSize(width, height)
 }

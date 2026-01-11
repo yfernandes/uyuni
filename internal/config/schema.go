@@ -18,12 +18,12 @@ type Config struct {
 
 // General contains global configuration
 type General struct {
-	User          string             `yaml:"user"`
-	BaseCurrency  string             `yaml:"base_currency"`
-	StartMonth    string             `yaml:"start_month"` // YYYY-MM format
+	User         string             `yaml:"user"`
+	BaseCurrency string             `yaml:"base_currency"`
+	StartMonth   string             `yaml:"start_month"` // YYYY-MM format
 	HorizonMonths int                `yaml:"horizon_months,omitempty"`
-	Locale        string             `yaml:"locale,omitempty"` // BCP47 locale code (e.g. "pt-BR")
-	FX            map[string]float64 `yaml:"fx,omitempty"`     // Currency code -> rate
+	Locale       string             `yaml:"locale,omitempty"` // BCP47 locale code (e.g. "pt-BR")
+	FX           map[string]float64 `yaml:"fx,omitempty"`     // Currency code -> rate
 }
 
 // Account represents a bank account or financial bucket

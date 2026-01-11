@@ -15,64 +15,17 @@ import (
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		// Purchase modal handling (highest priority)
-		if m.purchaseModalOpen {
-			return m.updatePurchaseModal(msg)
-		}
-
 		// Edit mode handling
 		if m.editMode {
 			return m.updateEditMode(msg)
 		}
 
 		// Global keybindings (when not in edit mode or modal)
-		// We must check IsAnyModalOpen to prevent global keys (like Tab) from
-		// stealing focus/navigation from open modals.
+		// We must check IsAnyModalOpen to prevent global keys from stealing focus
 		if !m.IsAnyModalOpen() {
 			switch msg.String() {
 			case "ctrl+c", "q":
 				return m, tea.Quit
-
-			case "tab":
-				// Cycle through screens: Timeline → Purchases → Config → Help → Timeline
-				switch m.currentScreen {
-				case ScreenTimeline:
-					m.currentScreen = ScreenPurchases
-				case ScreenPurchases:
-					m.currentScreen = ScreenConfig
-				case ScreenConfig:
-					m.currentScreen = ScreenHelp
-				case ScreenHelp:
-					m.currentScreen = ScreenTimeline
-				}
-				return m, nil
-
-			case "e":
-				// Enter edit mode for horizon (only on timeline screen for now)
-				if m.currentScreen == ScreenTimeline && m.ready {
-					m.editMode = true
-					m.editField = FieldHorizon
-					m.editor = components.NewEditor(
-						"horizon",
-						strconv.Itoa(m.config.General.HorizonMonths),
-						components.ValidateHorizon,
-					)
-					return m, m.editor.Init()
-				}
-
-				// Open purchase modal on purchases screen
-				if m.currentScreen == ScreenPurchases && m.ready && m.purchases != nil {
-					selectedPurchase := m.purchases.GetSelectedPurchase()
-					if selectedPurchase != nil {
-						m.purchaseModalOpen = true
-						m.purchaseModal = components.NewPurchaseModal(
-							selectedPurchase,
-							m.windowWidth,
-							m.windowHeight,
-						)
-						return m, m.purchaseModal.Init()
-					}
-				}
 
 			case "?":
 				// TODO: Switch to help screen when implemented
@@ -91,8 +44,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Initialize screens on first window size message
 		if !m.ready {
-			m.timeline = screens.NewTimelineScreen(m.projection, msg.Width, msg.Height)
-			m.purchases = screens.NewPurchasesScreen(m.projection, msg.Width, msg.Height)
 			m.configScreen = screens.NewConfigScreen(msg.Width, msg.Height)
 
 			// Add subsection screens
@@ -110,12 +61,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ready = true
 		} else {
 			// Update screen sizes
-			if m.timeline != nil {
-				m.timeline.SetSize(msg.Width, msg.Height)
-			}
-			if m.purchases != nil {
-				m.purchases.SetSize(msg.Width, msg.Height)
-			}
 			if m.configScreen != nil {
 				m.configScreen.SetSize(msg.Width, msg.Height)
 			}
@@ -150,27 +95,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.metaScreen != nil {
 				m.metaScreen.SetSize(msg.Width, msg.Height)
 			}
-
-			// Update modal size if open
-			if m.purchaseModalOpen {
-				m.purchaseModal.SetSize(msg.Width, msg.Height)
-			}
 		}
 		return m, nil
 
 	case ProjectionLoadedMsg:
-		// Re-simulation completed, update all screens
+		// Re-simulation completed
 		m.projection = msg.Result
 		m.loading = false
 		m.err = nil
-
-		// Update all screens with new data
-		if m.timeline != nil {
-			m.timeline.UpdateData(m.projection)
-		}
-		if m.purchases != nil {
-			m.purchases.UpdateData(m.projection)
-		}
 		return m, nil
 
 	case ErrorMsg:
@@ -185,61 +117,74 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // updateCurrentScreen delegates events to the active screen
 func (m Model) updateCurrentScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
-	var cmd tea.Cmd
+	// Always on config screen
+	if m.configScreen != nil {
+		// Check which subsection is active
+		subsection := m.configScreen.GetSubsection()
 
-	switch m.currentScreen {
-	case ScreenTimeline:
-		if m.timeline != nil {
-			var timelineModel tea.Model
-			timelineModel, cmd = m.timeline.Update(msg)
-			m.timeline = timelineModel.(*screens.TimelineScreen)
-		}
+		// Special subsections that open modals directly (no table screen)
+		switch subsection {
+		case screens.SubsectionGeneral:
+			// Modal should already be open from the default case
+			return m.updateGeneralModal(msg)
 
-	case ScreenPurchases:
-		if m.purchases != nil {
-			var purchasesModel tea.Model
-			purchasesModel, cmd = m.purchases.Update(msg)
-			m.purchases = purchasesModel.(*screens.PurchasesScreen)
-		}
+		case screens.SubsectionEvents:
+			return m.updateEventsScreen(msg)
 
-	case ScreenConfig:
-		if m.configScreen != nil {
-			// Check which subsection is active
-			subsection := m.configScreen.GetSubsection()
+		case screens.SubsectionInvestments:
+			// Modal should already be open from the default case
+			return m.updateInvestmentsScreen(msg)
 
-			switch subsection {
-			case screens.SubsectionGeneral:
-				return m.updateGeneralScreen(msg)
-			case screens.SubsectionAccounts:
-				return m.updateAccountsScreen(msg)
-			case screens.SubsectionEvents:
-				return m.updateEventsScreen(msg)
-			case screens.SubsectionIncome:
-				return m.updateIncomeScreen(msg)
-			case screens.SubsectionExpenses:
-				return m.updateExpensesScreen(msg)
-			case screens.SubsectionPurchases:
-				return m.updateConfigPurchasesScreen(msg)
-			case screens.SubsectionDebts:
-				return m.updateDebtsScreen(msg)
-			case screens.SubsectionInvestments:
-				return m.updateInvestmentsScreen(msg)
-			case screens.SubsectionPlugins:
-				return m.updatePluginsScreen(msg)
-			case screens.SubsectionMeta:
-				return m.updateMetaScreen(msg)
-			default:
-				var configModel tea.Model
-				configModel, cmd = m.configScreen.Update(msg)
-				m.configScreen = configModel.(*screens.ConfigScreen)
+		case screens.SubsectionPlugins:
+			return m.updatePluginsScreen(msg)
+
+		case screens.SubsectionMeta:
+			return m.updateMetaScreen(msg)
+
+		// Regular subsections with tables/lists
+		case screens.SubsectionAccounts:
+			return m.updateAccountsScreen(msg)
+		case screens.SubsectionIncome:
+			return m.updateIncomeScreen(msg)
+		case screens.SubsectionExpenses:
+			return m.updateExpensesScreen(msg)
+		case screens.SubsectionPurchases:
+			return m.updateConfigPurchasesScreen(msg)
+		case screens.SubsectionDebts:
+			return m.updateDebtsScreen(msg)
+
+		default:
+			var cmd tea.Cmd
+			var configModel tea.Model
+			configModel, cmd = m.configScreen.Update(msg)
+			m.configScreen = configModel.(*screens.ConfigScreen)
+
+			// After updating config screen, check if we entered a direct-modal subsection
+			newSubsection := m.configScreen.GetSubsection()
+			if newSubsection == screens.SubsectionGeneral && !m.generalModalOpen {
+				m.generalModalOpen = true
+				m.generalModal = components.NewGeneralModal(
+					&m.config.General,
+					m.windowWidth,
+					m.windowHeight,
+				)
+				return m, m.generalModal.Init()
 			}
-		}
+			if newSubsection == screens.SubsectionInvestments && !m.investmentModalOpen {
+				m.investmentModalOpen = true
+				m.investmentModal = components.NewInvestmentsModal(
+					m.config.ForcedInvestments,
+					m.windowWidth,
+					m.windowHeight,
+				)
+				return m, m.investmentModal.Init()
+			}
 
-	case ScreenHelp:
-		// TODO: Implement help screen in Phase 4
+			return m, cmd
+		}
 	}
 
-	return m, cmd
+	return m, nil
 }
 
 // updateEditMode handles events when in edit mode
@@ -288,100 +233,12 @@ func (m Model) updateEditMode(msg tea.KeyMsg) (Model, tea.Cmd) {
 	return m, cmd
 }
 
-// updatePurchaseModal handles events when purchase modal is open
-func (m Model) updatePurchaseModal(msg tea.KeyMsg) (Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		// Close modal without saving
-		m.purchaseModalOpen = false
-		m.err = nil
-		return m, nil
-
-	case "enter":
-		// Validate and save
-		if err := m.purchaseModal.Validate(); err != nil {
-			m.purchaseModal.SetError(err)
-			return m, nil
-		}
-
-		// Get the edited values
-		label, cost, priority, err := m.purchaseModal.GetValues()
-		if err != nil {
-			m.purchaseModal.SetError(err)
-			return m, nil
-		}
-
-		// Update the purchase in the config
-		selectedPurchase := m.purchases.GetSelectedPurchase()
-		if selectedPurchase != nil {
-			// Find and update the purchase in the config tree
-			purchaseID := selectedPurchase.ID
-			if updatePurchaseInConfig(m.config.Purchases.Items, purchaseID, label, cost, priority) {
-				// Save config to YAML
-				if err := config.Save(m.config, m.configPath); err != nil {
-					m.purchaseModal.SetError(fmt.Errorf("failed to save config: %w", err))
-					return m, nil
-				}
-
-				// Close modal
-				m.purchaseModalOpen = false
-				m.err = nil
-
-				// Trigger re-simulation with updated config
-				m.loading = true
-				return m, runSimulation(m.config)
-			} else {
-				m.purchaseModal.SetError(fmt.Errorf("purchase '%s' not found in config", purchaseID))
-				return m, nil
-			}
-		}
-
-		// If we couldn't find the purchase, just close
-		m.purchaseModalOpen = false
-		return m, nil
-	}
-
-	// Delegate to modal
-	var cmd tea.Cmd
-	m.purchaseModal, cmd = m.purchaseModal.Update(msg)
-	return m, cmd
-}
-
-func (m Model) updateGeneralScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
-	// Handle modal if open
-	if m.generalModalOpen {
-		return m.updateGeneralModal(msg)
-	}
-
-	// Handle screen keys
-	switch msg.String() {
-	case "esc":
-		m.configScreen.ClearSubsection()
-		return m, nil
-
-	case "e":
-		// Open edit modal
-		m.generalModalOpen = true
-		m.generalModal = components.NewGeneralModal(
-			&m.config.General,
-			m.windowWidth,
-			m.windowHeight,
-		)
-		return m, m.generalModal.Init()
-	}
-
-	// Delegate to screen
-	var cmd tea.Cmd
-	var screenModel tea.Model
-	screenModel, cmd = m.generalScreen.Update(msg)
-	m.generalScreen = screenModel.(*screens.GeneralScreen)
-	return m, cmd
-}
-
+// updateGeneralModal handles events when general settings modal is active
 func (m Model) updateGeneralModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
 		m.generalModalOpen = false
+		m.configScreen.ClearSubsection()
 		m.err = nil
 		return m, nil
 
@@ -408,12 +265,10 @@ func (m Model) updateGeneralModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 			return m, nil
 		}
 
-		// Close modal
+		// Close modal and return to config menu
 		m.generalModalOpen = false
+		m.configScreen.ClearSubsection()
 		m.err = nil
-
-		// Update screen data
-		m.generalScreen.UpdateData(m.config)
 
 		// Re-simulate
 		m.loading = true
@@ -832,7 +687,12 @@ func (m Model) updateIncomeModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 }
 
 func (m Model) updateExpensesScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
-	// Handle modal if open
+	// Handle add modal if open
+	if m.expenseAddModalOpen {
+		return m.updateExpenseAddModal(msg)
+	}
+
+	// Handle edit modal if open
 	if m.expenseModalOpen {
 		return m.updateExpenseModal(msg)
 	}
@@ -844,16 +704,40 @@ func (m Model) updateExpensesScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 		return m, nil
 
 	case "a":
-		// Open create modal
-		m.expenseModalOpen = true
-		m.expenseModal = components.NewExpenseModal(
-			components.ModalCreate,
-			nil,
-			"",
+		// Open smart add modal for ITEM (typeIdx=1)
+		selectedID := m.expensesScreen.GetSelectedID()
+		var selectedNode *config.ExpenseNode
+		if selectedID != "" {
+			selectedNode = getExpenseFromConfig(m.config.Expenses, selectedID)
+		}
+
+		m.expenseAddModalOpen = true
+		m.expenseAddModal = components.NewExpenseAddModal(
+			selectedID,
+			selectedNode,
 			m.windowWidth,
 			m.windowHeight,
+			1, // Item mode
 		)
-		return m, m.expenseModal.Init()
+		return m, m.expenseAddModal.Init()
+
+	case "shift+a", "c":
+		// Open smart add modal for CATEGORY (typeIdx=0)
+		selectedID := m.expensesScreen.GetSelectedID()
+		var selectedNode *config.ExpenseNode
+		if selectedID != "" {
+			selectedNode = getExpenseFromConfig(m.config.Expenses, selectedID)
+		}
+
+		m.expenseAddModalOpen = true
+		m.expenseAddModal = components.NewExpenseAddModal(
+			selectedID,
+			selectedNode,
+			m.windowWidth,
+			m.windowHeight,
+			0, // Category mode
+		)
+		return m, m.expenseAddModal.Init()
 
 	case "e":
 		// Open edit modal
@@ -897,6 +781,63 @@ func (m Model) updateExpensesScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 	var screenModel tea.Model
 	screenModel, cmd = m.expensesScreen.Update(msg)
 	m.expensesScreen = screenModel.(*screens.ExpensesScreen)
+	return m, cmd
+}
+
+func (m Model) updateExpenseAddModal(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.expenseAddModalOpen = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate
+		if err := m.expenseAddModal.Validate(); err != nil {
+			m.expenseAddModal.SetError(err)
+			return m, nil
+		}
+
+		// Get values
+		fullID, expense, err := m.expenseAddModal.GetValues()
+		if err != nil {
+			m.expenseAddModal.SetError(err)
+			return m, nil
+		}
+
+		// Check for duplicate ID
+		if getExpenseFromConfig(m.config.Expenses, fullID) != nil {
+			m.expenseAddModal.SetError(fmt.Errorf("expense '%s' already exists", fullID))
+			return m, nil
+		}
+
+		// Update config tree
+		if m.config.Expenses == nil {
+			m.config.Expenses = make(map[string]config.ExpenseNode)
+		}
+		setExpenseInConfig(m.config.Expenses, fullID, expense)
+
+		// Save to YAML
+		if err := config.Save(m.config, m.configPath); err != nil {
+			m.expenseAddModal.SetError(fmt.Errorf("failed to save: %w", err))
+			return m, nil
+		}
+
+		// Close modal
+		m.expenseAddModalOpen = false
+		m.err = nil
+
+		// Update screen data
+		m.expensesScreen.UpdateData(m.config)
+
+		// Re-simulate
+		m.loading = true
+		return m, runSimulation(m.config)
+	}
+
+	// Delegate to modal
+	var cmd tea.Cmd
+	m.expenseAddModal, cmd = m.expenseAddModal.Update(msg)
 	return m, cmd
 }
 
@@ -972,7 +913,12 @@ func (m Model) updateExpenseModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 }
 
 func (m Model) updateConfigPurchasesScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
-	// Handle modal if open
+	// Handle add modal if open
+	if m.purchaseAddModalOpen {
+		return m.updatePurchaseAddModal(msg)
+	}
+
+	// Handle edit modal if open
 	if m.configPurchaseModalOpen {
 		return m.updateConfigPurchaseModal(msg)
 	}
@@ -984,16 +930,40 @@ func (m Model) updateConfigPurchasesScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 		return m, nil
 
 	case "a":
-		// Open create modal
-		m.configPurchaseModalOpen = true
-		m.configPurchaseModal = components.NewPurchaseConfigModal(
-			components.ModalCreate,
-			nil,
-			"",
+		// Open smart add modal for ITEM (typeIdx=1)
+		selectedID := m.configPurchasesScreen.GetSelectedID()
+		var selectedNode *config.PurchaseNode
+		if selectedID != "" {
+			selectedNode = getPurchaseFromConfig(m.config.Purchases.Items, selectedID)
+		}
+
+		m.purchaseAddModalOpen = true
+		m.purchaseAddModal = components.NewPurchaseAddModal(
+			selectedID,
+			selectedNode,
 			m.windowWidth,
 			m.windowHeight,
+			1, // Item mode
 		)
-		return m, m.configPurchaseModal.Init()
+		return m, m.purchaseAddModal.Init()
+
+	case "shift+a", "c":
+		// Open smart add modal for CATEGORY (typeIdx=0)
+		selectedID := m.configPurchasesScreen.GetSelectedID()
+		var selectedNode *config.PurchaseNode
+		if selectedID != "" {
+			selectedNode = getPurchaseFromConfig(m.config.Purchases.Items, selectedID)
+		}
+
+		m.purchaseAddModalOpen = true
+		m.purchaseAddModal = components.NewPurchaseAddModal(
+			selectedID,
+			selectedNode,
+			m.windowWidth,
+			m.windowHeight,
+			0, // Category mode
+		)
+		return m, m.purchaseAddModal.Init()
 
 	case "e":
 		// Open edit modal
@@ -1037,6 +1007,63 @@ func (m Model) updateConfigPurchasesScreen(msg tea.KeyMsg) (Model, tea.Cmd) {
 	var screenModel tea.Model
 	screenModel, cmd = m.configPurchasesScreen.Update(msg)
 	m.configPurchasesScreen = screenModel.(*screens.ConfigPurchasesScreen)
+	return m, cmd
+}
+
+func (m Model) updatePurchaseAddModal(msg tea.KeyMsg) (Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc":
+		m.purchaseAddModalOpen = false
+		m.err = nil
+		return m, nil
+
+	case "enter":
+		// Validate
+		if err := m.purchaseAddModal.Validate(); err != nil {
+			m.purchaseAddModal.SetError(err)
+			return m, nil
+		}
+
+		// Get values
+		fullID, purchase, err := m.purchaseAddModal.GetValues()
+		if err != nil {
+			m.purchaseAddModal.SetError(err)
+			return m, nil
+		}
+
+		// Check for duplicate ID
+		if getPurchaseFromConfig(m.config.Purchases.Items, fullID) != nil {
+			m.purchaseAddModal.SetError(fmt.Errorf("purchase '%s' already exists", fullID))
+			return m, nil
+		}
+
+		// Update config tree
+		if m.config.Purchases.Items == nil {
+			m.config.Purchases.Items = make(map[string]config.PurchaseNode)
+		}
+		setPurchaseInConfig(m.config.Purchases.Items, fullID, purchase)
+
+		// Save to YAML
+		if err := config.Save(m.config, m.configPath); err != nil {
+			m.purchaseAddModal.SetError(fmt.Errorf("failed to save: %w", err))
+			return m, nil
+		}
+
+		// Close modal
+		m.purchaseAddModalOpen = false
+		m.err = nil
+
+		// Update screen data
+		m.configPurchasesScreen.UpdateData(m.config)
+
+		// Re-simulate
+		m.loading = true
+		return m, runSimulation(m.config)
+	}
+
+	// Delegate to modal
+	var cmd tea.Cmd
+	m.purchaseAddModal, cmd = m.purchaseAddModal.Update(msg)
 	return m, cmd
 }
 
@@ -1409,6 +1436,7 @@ func (m Model) updateInvestmentModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
 		m.investmentModalOpen = false
+		m.configScreen.ClearSubsection()
 		m.err = nil
 		return m, nil
 
@@ -1435,12 +1463,10 @@ func (m Model) updateInvestmentModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 			return m, nil
 		}
 
-		// Close modal
+		// Close modal and return to config menu
 		m.investmentModalOpen = false
+		m.configScreen.ClearSubsection()
 		m.err = nil
-
-		// Update screen data
-		m.investmentsScreen.UpdateData(m.config)
 
 		// Re-simulate
 		m.loading = true

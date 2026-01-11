@@ -29,10 +29,10 @@ func TestNewExpensesScreen(t *testing.T) {
 		t.Fatal("NewExpensesScreen returned nil")
 	}
 
-	// Verify rows
+	// Verify items
 	// Should have "housing" and "housing.rent"
-	if len(screen.table.Rows()) != 2 {
-		t.Errorf("Expected 2 rows, got %d", len(screen.table.Rows()))
+	if len(screen.items) != 2 {
+		t.Errorf("Expected 2 items, got %d", len(screen.items))
 	}
 }
 

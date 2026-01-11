@@ -31,16 +31,33 @@ func NewGeneralScreen(cfg *config.Config, width, height int) *GeneralScreen {
 		table.WithHeight(height-10),
 	)
 
+	// Apply Catppuccin theme to table
 	s := table.DefaultStyles()
+
+	// Catppuccin colors
+	catppuccinMauve := lipgloss.Color("#cba6f7")
+	catppuccinBase := lipgloss.Color("#1e1e2e")
+	catppuccinText := lipgloss.Color("#cdd6f4")
+	catppuccinOverlay1 := lipgloss.Color("#7f849c")
+
 	s.Header = s.Header.
-		BorderStyle(lipgloss.NormalBorder()).
-		BorderForeground(lipgloss.Color("240")).
+		BorderStyle(lipgloss.RoundedBorder()).
+		BorderForeground(catppuccinMauve).
 		BorderBottom(true).
-		Bold(false)
+		Bold(true).
+		Foreground(catppuccinText).
+		Background(catppuccinBase).
+		Padding(0, 1)
+
 	s.Selected = s.Selected.
-		Foreground(lipgloss.Color("229")).
-		Background(lipgloss.Color("57")).
-		Bold(false)
+		Foreground(catppuccinText).
+		Background(catppuccinOverlay1).
+		Bold(true)
+
+	s.Cell = s.Cell.
+		Foreground(catppuccinText).
+		Padding(0, 1)
+
 	t.SetStyles(s)
 
 	return &GeneralScreen{
@@ -72,19 +89,24 @@ func (s *GeneralScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (s *GeneralScreen) View() string {
+	// Catppuccin colors
+	catppuccinMauve := lipgloss.Color("#cba6f7")
+	catppuccinSubtext0 := lipgloss.Color("#a6adc8")
+
 	baseStyle := lipgloss.NewStyle().
 		Padding(1, 2)
 
 	titleStyle := lipgloss.NewStyle().
 		Bold(true).
-		Foreground(lipgloss.Color("205")).
+		Foreground(catppuccinMauve).
 		MarginBottom(1)
 
 	hintsStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("241")).
-		MarginTop(1)
+		Foreground(catppuccinSubtext0).
+		MarginTop(1).
+		Italic(true)
 
-	title := titleStyle.Render("General Settings")
+	title := titleStyle.Render("⚙ General Settings")
 	hints := hintsStyle.Render("e: edit | Esc: back")
 
 	content := lipgloss.JoinVertical(

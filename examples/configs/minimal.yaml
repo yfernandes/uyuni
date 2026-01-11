@@ -18,6 +18,9 @@ events:
     another-event:
         label: Another Label
         month: 2025-03
+    new-event:
+        label: 'New Event '
+        month: 2025-08
 income:
     salary:
         label: Monthly Salary

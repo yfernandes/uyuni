@@ -50,7 +50,8 @@ func (m BaseModal) Update(msg tea.Msg) (BaseModal, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		switch msg.String() {
+		keyStr := msg.String()
+		switch keyStr {
 		case "tab", "down":
 			// Move to next visible field
 			m = m.moveFocus(1)
@@ -91,6 +92,15 @@ func (m BaseModal) Update(msg tea.Msg) (BaseModal, tea.Cmd) {
 // moveFocus moves focus by delta (1 for next, -1 for previous)
 // Skips advanced fields if showAdvanced is false
 func (m BaseModal) moveFocus(delta int) BaseModal {
+	if len(m.inputs) == 0 {
+		return m
+	}
+
+	// Ensure focused is within valid range before accessing
+	if m.focused < 0 || m.focused >= len(m.inputs) {
+		m.focused = 0
+	}
+
 	m.inputs[m.focused].Blur()
 
 	maxField := len(m.inputs)
@@ -112,54 +122,72 @@ func (m BaseModal) moveFocus(delta int) BaseModal {
 		}
 	}
 
+	if m.focused < 0 || m.focused >= len(m.inputs) {
+		return m
+	}
+
 	m.inputs[m.focused].Focus()
 	return m
 }
 
-// RenderBox renders a styled modal box with title and content
+// RenderBox renders a styled modal box with title and content using Catppuccin theme
 func (m BaseModal) RenderBox(title string, content string) string {
+	// Define Catppuccin colors for modal
+	catppuccinMauve := lipgloss.Color("#cba6f7")
+	catppuccinBase := lipgloss.Color("#1e1e2e")
+	catppuccinText := lipgloss.Color("#cdd6f4")
+	catppuccinSubtext0 := lipgloss.Color("#a6adc8")
+	catppuccinRed := lipgloss.Color("#f38ba8")
+	catppuccinSapphire := lipgloss.Color("#74c7ec")
+
+	// Modal box with rounded borders and subtle gradient effect
 	boxStyle := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("205")).
-		Padding(1, 2).
-		Width(60).
-		Align(lipgloss.Left)
+		BorderForeground(catppuccinMauve).
+		Background(catppuccinBase).
+		Padding(2, 3).
+		Width(65).
+		Align(lipgloss.Left).
+		Foreground(catppuccinText)
 
 	titleStyle := lipgloss.NewStyle().
 		Bold(true).
-		Foreground(lipgloss.Color("205")).
-		MarginBottom(1)
+		Foreground(catppuccinMauve).
+		MarginBottom(2)
 
 	errorStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("9")).
+		Foreground(catppuccinRed).
 		Bold(true)
 
 	hintsStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("241")).
-		MarginTop(1)
+		Foreground(catppuccinSubtext0).
+		MarginTop(2).
+		Italic(true)
 
 	advancedToggle := ""
 	if m.advancedFrom < len(m.inputs) {
+		advToggleStyle := lipgloss.NewStyle().
+			Foreground(catppuccinSapphire)
+		toggleSymbol := "◯"
 		if m.showAdvanced {
-			advancedToggle = "[x] Show advanced fields"
-		} else {
-			advancedToggle = "[ ] Show advanced fields (press x)"
+			toggleSymbol = "◉"
 		}
+		advancedToggle = advToggleStyle.Render(toggleSymbol + " Show advanced fields (press x)")
 	}
 
 	// Build error message
 	errorMsg := ""
 	if m.err != nil {
-		errorMsg = "\n" + errorStyle.Render("Error: "+m.err.Error())
+		errorMsg = "\n" + errorStyle.Render("✗ Error: "+m.err.Error())
 	}
 
-	// Build hints
+	// Build hints with better formatting
 	hints := "Tab/↓: next | Shift+Tab/↑: prev | Enter: save | Esc: cancel"
 	if advancedToggle != "" {
 		hints = "x: toggle advanced | " + hints
 	}
 
-	// Combine all parts
+	// Combine all parts with better spacing
 	fullContent := lipgloss.JoinVertical(
 		lipgloss.Left,
 		titleStyle.Render(title),
@@ -174,39 +202,70 @@ func (m BaseModal) RenderBox(title string, content string) string {
 
 	box := boxStyle.Render(fullContent)
 
-	// Center the box
+	// Create dimmed backdrop effect with centered box
 	return lipgloss.Place(
 		m.width,
 		m.height,
 		lipgloss.Center,
 		lipgloss.Center,
 		box,
+		lipgloss.WithWhitespaceChars("·"),
+		lipgloss.WithWhitespaceForeground(lipgloss.Color("#313244")),
 	)
 }
 
-// RenderField renders a labeled input field
+// RenderField renders a labeled input field with Catppuccin styling
 func RenderField(label string, input textinput.Model) string {
+	catppuccinSapphire := lipgloss.Color("#74c7ec")
+	catppuccinMantle := lipgloss.Color("#181825")
+
 	labelStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("241")).
+		Foreground(catppuccinSapphire).
+		Bold(true).
 		Width(20)
+
+	// Enhance the input field appearance
+	inputView := input.View()
+	if input.Focused() {
+		inputView = lipgloss.NewStyle().
+			Background(catppuccinMantle).
+			Foreground(lipgloss.Color("#cdd6f4")).
+			Padding(0, 1).
+			Render(inputView)
+	}
 
 	return lipgloss.JoinVertical(
 		lipgloss.Left,
 		labelStyle.Render(label+":"),
-		input.View(),
+		inputView,
 	)
 }
 
-// RenderFieldInline renders a label and input on the same line
+// RenderFieldInline renders a label and input on the same line with Catppuccin styling
 func RenderFieldInline(label string, input textinput.Model) string {
+	catppuccinSapphire := lipgloss.Color("#74c7ec")
+	catppuccinMantle := lipgloss.Color("#181825")
+
 	labelStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("241")).
+		Foreground(catppuccinSapphire).
+		Bold(true).
 		Width(20)
+
+	// Enhance the input field appearance
+	inputView := input.View()
+	if input.Focused() {
+		inputView = lipgloss.NewStyle().
+			Background(catppuccinMantle).
+			Foreground(lipgloss.Color("#cdd6f4")).
+			Padding(0, 1).
+			Render(inputView)
+	}
 
 	return lipgloss.JoinHorizontal(
 		lipgloss.Left,
 		labelStyle.Render(label+":"),
-		input.View(),
+		" ",
+		inputView,
 	)
 }
 
@@ -247,4 +306,14 @@ func (m BaseModal) GetVisibleFieldCount() int {
 // IsShowingAdvanced returns whether advanced fields are visible
 func (m BaseModal) IsShowingAdvanced() bool {
 	return m.showAdvanced
+}
+
+// GetFocused returns the currently focused field index
+func (m BaseModal) GetFocused() int {
+	return m.focused
+}
+
+// GetAdvancedFrom returns the index where advanced fields start
+func (m BaseModal) GetAdvancedFrom() int {
+	return m.advancedFrom
 }

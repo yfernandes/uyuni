@@ -12,10 +12,7 @@ import (
 type Screen string
 
 const (
-	ScreenTimeline  Screen = "timeline"
-	ScreenPurchases Screen = "purchases"
-	ScreenConfig    Screen = "config"
-	ScreenHelp      Screen = "help"
+	ScreenConfig Screen = "config"
 )
 
 // Model is the root Bubble Tea model
@@ -27,18 +24,12 @@ type Model struct {
 
 	// UI State
 	currentScreen Screen
-	timeline      *screens.TimelineScreen
-	purchases     *screens.PurchasesScreen
 	configScreen  *screens.ConfigScreen
 
 	// Edit Mode
 	editMode  bool
 	editField EditableField
 	editor    components.EditorModel
-
-	// Purchase Modal
-	purchaseModalOpen bool
-	purchaseModal     components.PurchaseModalModel
 
 	// General subsection
 	generalScreen    *screens.GeneralScreen
@@ -64,11 +55,15 @@ type Model struct {
 	expensesScreen   *screens.ExpensesScreen
 	expenseModalOpen bool
 	expenseModal     components.ExpenseModalModel
+	expenseAddModalOpen bool
+	expenseAddModal     components.ExpenseAddModalModel
 
 	// Purchases subsection (Config)
 	configPurchasesScreen   *screens.ConfigPurchasesScreen
 	configPurchaseModalOpen bool
 	configPurchaseModal     components.PurchaseConfigModalModel
+	purchaseAddModalOpen bool
+	purchaseAddModal     components.PurchaseAddModalModel
 
 	// Debts subsection
 	debtsScreen   *screens.DebtsScreen
@@ -109,7 +104,7 @@ func NewModel(configPath string, cfg *config.Config, projection *yamlang.Project
 		configPath:    configPath,
 		config:        cfg,
 		projection:    projection,
-		currentScreen: ScreenTimeline,
+		currentScreen: ScreenConfig,
 		keys:          DefaultKeyMap(),
 		editMode:      false,
 		ready:         false,
@@ -123,13 +118,14 @@ func (m Model) Init() tea.Cmd {
 
 // IsAnyModalOpen checks if any modal is currently open
 func (m Model) IsAnyModalOpen() bool {
-	return m.purchaseModalOpen ||
-		m.generalModalOpen ||
+	return m.generalModalOpen ||
 		m.accountModalOpen ||
 		m.eventModalOpen ||
 		m.incomeModalOpen ||
 		m.expenseModalOpen ||
+		m.expenseAddModalOpen ||
 		m.configPurchaseModalOpen ||
+		m.purchaseAddModalOpen ||
 		m.debtModalOpen ||
 		m.investmentModalOpen ||
 		m.pluginModalOpen ||

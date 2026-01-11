@@ -136,20 +136,28 @@ func (s *ConfigScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // View renders the config screen
 func (s *ConfigScreen) View() string {
+	// Catppuccin colors
+	catppuccinMauve := lipgloss.Color("#cba6f7")
+	catppuccinText := lipgloss.Color("#cdd6f4")
+	catppuccinSubtext0 := lipgloss.Color("#a6adc8")
+	catppuccinOverlay1 := lipgloss.Color("#7f849c")
+	catppuccinSapphire := lipgloss.Color("#74c7ec")
+
 	// If a subsection is selected, show placeholder (subsections not implemented yet)
 	if s.subsection != SubsectionNone {
 		placeholderStyle := lipgloss.NewStyle().
-			Foreground(lipgloss.Color("241")).
+			Foreground(catppuccinSubtext0).
 			Padding(2)
 
 		titleStyle := lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.Color("205")).
+			Foreground(catppuccinMauve).
 			MarginBottom(1)
 
 		hintsStyle := lipgloss.NewStyle().
-			Foreground(lipgloss.Color("241")).
-			MarginTop(2)
+			Foreground(catppuccinSubtext0).
+			MarginTop(2).
+			Italic(true)
 
 		content := lipgloss.JoinVertical(
 			lipgloss.Left,
@@ -170,37 +178,45 @@ func (s *ConfigScreen) View() string {
 		)
 	}
 
-	// Show main menu
-
+	// Show main menu with Catppuccin styling
 	titleStyle := lipgloss.NewStyle().
 		Bold(true).
-		Foreground(lipgloss.Color("205")).
-		MarginBottom(1).
+		Foreground(catppuccinMauve).
+		MarginBottom(2).
 		MarginTop(1)
+
+	keyStyle := lipgloss.NewStyle().
+		Foreground(catppuccinSapphire).
+		Bold(true)
 
 	itemStyle := lipgloss.NewStyle().
 		PaddingLeft(2).
-		MarginBottom(0)
+		MarginBottom(0).
+		Foreground(catppuccinText)
 
 	selectedStyle := lipgloss.NewStyle().
-		PaddingLeft(2).
-		Foreground(lipgloss.Color("205")).
+		PaddingLeft(1).
+		MarginBottom(0).
+		Foreground(catppuccinText).
+		Background(catppuccinOverlay1).
 		Bold(true).
-		MarginBottom(0)
+		Padding(0, 1)
 
 	descStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("241")).
-		PaddingLeft(4)
+		Foreground(catppuccinSubtext0).
+		PaddingLeft(4).
+		Italic(true)
 
 	hintsStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("241")).
-		MarginTop(2)
+		Foreground(catppuccinSubtext0).
+		MarginTop(2).
+		Italic(true)
 
 	// Build menu
 	var lines []string
-	lines = append(lines, titleStyle.Render("Configuration"))
+	lines = append(lines, titleStyle.Render("⚙  Configuration"))
 	lines = append(lines, "")
-	lines = append(lines, "Select subsection to configure:")
+	lines = append(lines, lipgloss.NewStyle().Foreground(catppuccinText).Render("Select subsection to configure:"))
 	lines = append(lines, "")
 
 	for i, item := range menuItems {
@@ -209,15 +225,25 @@ func (s *ConfigScreen) View() string {
 			style = selectedStyle
 		}
 
-		line := style.Render(item.key + ". " + item.label)
+		key := keyStyle.Render("[" + item.key + "]")
+		label := style.Render(item.label)
+		line := lipgloss.JoinHorizontal(lipgloss.Left, key, " ", label)
 		lines = append(lines, line)
-		lines = append(lines, descStyle.Render(item.description))
+		lines = append(lines, descStyle.Render("  └─ "+item.description))
 	}
 
 	lines = append(lines, "")
-	lines = append(lines, hintsStyle.Render("Press number to select | j/k or ↓/↑: navigate | Enter: select | Esc: back to timeline"))
+	lines = append(lines, hintsStyle.Render("Press number to select | j/k: navigate | Enter: select | q: quit"))
 
-	content := lipgloss.JoinVertical(lipgloss.Left, lines...)
+	innerContent := lipgloss.JoinVertical(lipgloss.Left, lines...)
+
+	// Wrap in a rounded purple border with padding
+	boxStyle := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(catppuccinMauve).
+		Padding(1, 3)
+
+	boxedContent := boxStyle.Render(innerContent)
 
 	// Center content
 	return lipgloss.Place(
@@ -225,7 +251,7 @@ func (s *ConfigScreen) View() string {
 		s.height,
 		lipgloss.Center,
 		lipgloss.Center,
-		content,
+		boxedContent,
 	)
 }
 
