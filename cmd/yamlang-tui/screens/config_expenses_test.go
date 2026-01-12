@@ -49,3 +49,51 @@ func TestExpensesScreen_GetSelectedID(t *testing.T) {
         t.Error("Expected selected ID, got empty string")
     }
 }
+
+func TestExpensesScreen_Search(t *testing.T) {
+	cfg := &config.Config{
+		Expenses: map[string]config.ExpenseNode{
+			"housing": {
+				Label: "Housing",
+				Children: map[string]config.ExpenseNode{
+					"rent": {Label: "Rent"},
+				},
+			},
+			"food": {
+				Label: "Food",
+				Children: map[string]config.ExpenseNode{
+					"groceries": {Label: "Groceries"},
+				},
+			},
+		},
+	}
+	screen := NewExpensesScreen(cfg, 100, 50)
+
+	// Enable search
+	screen.isSearching = true
+	screen.searchBar.SetActive(true)
+	
+	// Set query to "rent"
+	screen.searchBar.SetValue("rent")
+	screen.performSearch()
+
+	// Should match "housing.rent" and include ancestor "housing"
+	// Should NOT match "food" or "food.groceries"
+	if len(screen.filteredItems) != 2 {
+		t.Errorf("Expected 2 filtered items (housing, rent), got %d", len(screen.filteredItems))
+	}
+	
+	foundHousing := false
+	foundRent := false
+	foundFood := false
+	
+	for _, item := range screen.filteredItems {
+		if item.fullID == "housing" { foundHousing = true }
+		if item.fullID == "housing.rent" { foundRent = true }
+		if item.fullID == "food" { foundFood = true }
+	}
+	
+	if !foundHousing { t.Error("Expected ancestor 'housing' to be present") }
+	if !foundRent { t.Error("Expected match 'housing.rent' to be present") }
+	if foundFood { t.Error("Did not expect 'food' to be present") }
+}

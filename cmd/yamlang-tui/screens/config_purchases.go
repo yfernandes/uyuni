@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/yfernandes/yamlang/cmd/yamlang-tui/components"
 	"github.com/yfernandes/yamlang/internal/config"
 )
 
@@ -22,11 +23,16 @@ type purchaseTreeItem struct {
 type ConfigPurchasesScreen struct {
 	config        *config.Config
 	items         []purchaseTreeItem // flat list for navigation
+	filteredItems []purchaseTreeItem // items matching search
 	cursor        int
 	scrollOffset  int // first visible item index
 	expandedNodes map[string]bool    // track which nodes are expanded
 	width         int
 	height        int
+
+	// Search
+	searchBar   components.SearchBar
+	isSearching bool
 }
 
 func NewConfigPurchasesScreen(cfg *config.Config, width, height int) *ConfigPurchasesScreen {
@@ -43,10 +49,12 @@ func NewConfigPurchasesScreen(cfg *config.Config, width, height int) *ConfigPurc
 	return &ConfigPurchasesScreen{
 		config:        cfg,
 		items:         items,
+		filteredItems: nil,
 		cursor:        0,
 		expandedNodes: expandedNodes,
 		width:         width,
 		height:        height,
+		searchBar:     components.NewSearchBar(),
 	}
 }
 
@@ -153,9 +161,47 @@ func (s *ConfigPurchasesScreen) Init() tea.Cmd {
 }
 
 func (s *ConfigPurchasesScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Handle Search Mode
+	if s.isSearching {
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			if msg.String() == "esc" {
+				s.isSearching = false
+				s.searchBar.SetActive(false)
+				s.filteredItems = nil
+				return s, nil
+			}
+			if msg.String() == "enter" {
+				s.isSearching = false
+				s.searchBar.SetActive(false)
+				return s, nil
+			}
+		}
+		
+		var sbCmd tea.Cmd
+		s.searchBar, sbCmd = s.searchBar.Update(msg)
+		
+		// Perform search if value changed
+		s.performSearch()
+		
+		return s, sbCmd
+	}
+
+	// Handle Normal Mode
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.String() {
+		case "/":
+			s.isSearching = true
+			s.searchBar.SetActive(true)
+			return s, s.searchBar.Init()
+			
+		case "esc":
+			if s.filteredItems != nil {
+				s.filteredItems = nil
+				return s, nil
+			}
+
 		case "j", "down":
 			visibleItems := s.getVisibleItems()
 			for i := range visibleItems {
@@ -176,8 +222,13 @@ func (s *ConfigPurchasesScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case " ":
 			// Toggle expand/collapse of current node
-			if s.cursor >= 0 && s.cursor < len(s.items) {
-				item := s.items[s.cursor]
+			currentList := s.items
+			if s.filteredItems != nil {
+				currentList = s.filteredItems
+			}
+			
+			if s.cursor >= 0 && s.cursor < len(currentList) {
+				item := currentList[s.cursor]
 				if len(item.node.Children) > 0 {
 					s.expandedNodes[item.fullID] = !s.expandedNodes[item.fullID]
 				}
@@ -187,10 +238,55 @@ func (s *ConfigPurchasesScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return s, nil
 }
 
+func (s *ConfigPurchasesScreen) performSearch() {
+	query := strings.ToLower(s.searchBar.Value())
+	if query == "" {
+		s.filteredItems = nil
+		return
+	}
+
+	var matches []purchaseTreeItem
+	matchedIDs := make(map[string]bool)
+
+	// 1. Find matches
+	for _, item := range s.items {
+		if strings.Contains(strings.ToLower(item.fullID), query) || 
+		   strings.Contains(strings.ToLower(item.node.Label), query) {
+			matchedIDs[item.fullID] = true
+			
+			// Add ancestors
+			parts := strings.Split(item.fullID, ".")
+			for i := 1; i < len(parts); i++ {
+				parentID := strings.Join(parts[:i], ".")
+				matchedIDs[parentID] = true
+			}
+		}
+	}
+
+	// 2. Filter items preserving order
+	for _, item := range s.items {
+		if matchedIDs[item.fullID] {
+			matches = append(matches, item)
+			// Auto-expand matched parents so matches are visible
+			if len(item.node.Children) > 0 {
+				s.expandedNodes[item.fullID] = true
+			}
+		}
+	}
+	
+	s.filteredItems = matches
+	s.cursor = 0 // Reset cursor
+}
+
 // getVisibleItems returns indices of all visible items (respecting expand/collapse state)
 func (s *ConfigPurchasesScreen) getVisibleItems() []int {
+	targetList := s.items
+	if s.filteredItems != nil {
+		targetList = s.filteredItems
+	}
+
 	var visible []int
-	for i := range s.items {
+	for i := range targetList {
 		if s.isItemVisible(i) {
 			visible = append(visible, i)
 		}
@@ -200,7 +296,12 @@ func (s *ConfigPurchasesScreen) getVisibleItems() []int {
 
 // isItemVisible checks if an item should be displayed based on parent expansion state
 func (s *ConfigPurchasesScreen) isItemVisible(idx int) bool {
-	item := s.items[idx]
+	targetList := s.items
+	if s.filteredItems != nil {
+		targetList = s.filteredItems
+	}
+	
+	item := targetList[idx]
 
 	// Root-level items (depth 1) are always visible
 	if item.depth == 1 {
@@ -250,8 +351,12 @@ func (s *ConfigPurchasesScreen) updateScroll() {
 	}
 
 	// Calculate available height for tree items
-	// Height - padding (2) - title (1) - empty line (1) - hints (1) - root line (1) = height - 6
-	availableHeight := s.height - 6
+	// Height - overhead = height - 6 (or 9 if searching)
+	overhead := 6
+	if s.isSearching || s.filteredItems != nil {
+		overhead += 3
+	}
+	availableHeight := s.height - overhead
 	if availableHeight < 1 {
 		return // Not enough space, don't scroll
 	}
@@ -298,15 +403,22 @@ func (s *ConfigPurchasesScreen) View() string {
 		MarginTop(1)
 
 	title := titleStyle.Render("🛍 Purchases")
-	hints := hintsStyle.Render("a: add | e: edit | d: delete | j/k: navigate | Esc: back")
+	hints := hintsStyle.Render("a: add | e: edit | d: delete | j/k: navigate | /: search | Esc: back")
 
 	treeContent := s.renderPurchaseTree()
+	
+	// Add search bar if active or if we have a filter
+	var searchView string
+	if s.isSearching || s.filteredItems != nil {
+		searchView = s.searchBar.View()
+	}
 
 	content := lipgloss.JoinVertical(
 		lipgloss.Left,
 		title,
 		treeContent,
 		"",
+		searchView,
 		hints,
 	)
 
@@ -314,14 +426,23 @@ func (s *ConfigPurchasesScreen) View() string {
 }
 
 func (s *ConfigPurchasesScreen) renderPurchaseTree() string {
-	if len(s.items) == 0 {
+	targetList := s.items
+	if s.filteredItems != nil {
+		targetList = s.filteredItems
+	}
+
+	if len(targetList) == 0 {
 		return lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#6c7086")).
-			Render("No purchases configured")
+			Render("No purchases found")
 	}
 
 	// Calculate available height for tree items
-	availableHeight := s.height - 6
+	overhead := 6
+	if s.isSearching || s.filteredItems != nil {
+		overhead += 3
+	}
+	availableHeight := s.height - overhead
 	if availableHeight < 1 {
 		availableHeight = 1
 	}
@@ -347,7 +468,7 @@ func (s *ConfigPurchasesScreen) renderPurchaseTree() string {
 
 	for i := visibleStartIdx; i < endIdx; i++ {
 		itemIdx := visibleIndices[i]
-		item := s.items[itemIdx]
+		item := targetList[itemIdx]
 		isSelected := itemIdx == s.cursor
 		line := s.renderPurchaseItem(item, isSelected)
 		lines = append(lines, line)
@@ -438,15 +559,23 @@ func (s *ConfigPurchasesScreen) SetSize(width, height int) {
 }
 
 func (s *ConfigPurchasesScreen) GetSelectedID() string {
-	if s.cursor < 0 || s.cursor >= len(s.items) {
+	currentList := s.items
+	if s.filteredItems != nil {
+		currentList = s.filteredItems
+	}
+	if s.cursor < 0 || s.cursor >= len(currentList) {
 		return ""
 	}
-	return s.items[s.cursor].fullID
+	return currentList[s.cursor].fullID
 }
 
 func (s *ConfigPurchasesScreen) UpdateData(cfg *config.Config) {
 	s.config = cfg
 	s.items = buildPurchaseTreeItems(cfg.Purchases.Items, "", nil)
+	s.filteredItems = nil
+	s.searchBar.SetActive(false)
+	s.isSearching = false
+	
 	if s.cursor >= len(s.items) {
 		s.cursor = len(s.items) - 1
 	}

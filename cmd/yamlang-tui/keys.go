@@ -24,8 +24,9 @@ type KeyMap struct {
 	Right key.Binding
 
 	// Actions
-	Enter key.Binding
-	Edit  key.Binding
+	Enter  key.Binding
+	Edit   key.Binding
+	Insert key.Binding
 
 	// Edit mode
 	Save   key.Binding
@@ -85,11 +86,15 @@ func DefaultKeyMap() KeyMap {
 		),
 		Enter: key.NewBinding(
 			key.WithKeys("enter"),
-			key.WithHelp("enter", "select/expand"),
+			key.WithHelp("enter", "select/edit"),
 		),
 		Edit: key.NewBinding(
 			key.WithKeys("e"),
-			key.WithHelp("e", "edit"),
+			key.WithHelp("e", "edit (modal)"),
+		),
+		Insert: key.NewBinding(
+			key.WithKeys("i"),
+			key.WithHelp("i", "insert mode"),
 		),
 		Save: key.NewBinding(
 			key.WithKeys("enter"),
@@ -97,7 +102,7 @@ func DefaultKeyMap() KeyMap {
 		),
 		Cancel: key.NewBinding(
 			key.WithKeys("esc"),
-			key.WithHelp("esc", "cancel"),
+			key.WithHelp("esc", "back/normal mode"),
 		),
 	}
 }

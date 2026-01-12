@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/yfernandes/yamlang/cmd/yamlang-tui/components"
 	"github.com/yfernandes/yamlang/internal/config"
 )
 
@@ -22,11 +23,16 @@ type expenseTreeItem struct {
 type ExpensesScreen struct {
 	config        *config.Config
 	items         []expenseTreeItem // flat list for navigation
+	filteredItems []expenseTreeItem // items matching search
 	cursor        int
 	scrollOffset  int // first visible item index
 	expandedNodes map[string]bool   // track which nodes are expanded
 	width         int
 	height        int
+	
+	// Search
+	searchBar   components.SearchBar
+	isSearching bool
 }
 
 func NewExpensesScreen(cfg *config.Config, width, height int) *ExpensesScreen {
@@ -43,10 +49,12 @@ func NewExpensesScreen(cfg *config.Config, width, height int) *ExpensesScreen {
 	return &ExpensesScreen{
 		config:        cfg,
 		items:         items,
+		filteredItems: nil,
 		cursor:        0,
 		expandedNodes: expandedNodes,
 		width:         width,
 		height:        height,
+		searchBar:     components.NewSearchBar(),
 	}
 }
 
@@ -147,9 +155,58 @@ func (s *ExpensesScreen) Init() tea.Cmd {
 }
 
 func (s *ExpensesScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Handle Search Mode
+	if s.isSearching {
+		switch msg := msg.(type) {
+		case tea.KeyMsg:
+			if msg.String() == "esc" {
+				s.isSearching = false
+				s.searchBar.SetActive(false)
+				s.filteredItems = nil
+				return s, nil
+			}
+			if msg.String() == "enter" {
+				// Exit search mode but keep filter? Or select current?
+				// For now, exit search mode, keep filter active until cleared?
+				// Common pattern: Enter selects the item if we were filtering to select.
+				// But here we are just filtering the view.
+				// Let's stay in search mode or just move focus back to list?
+				// Let's stop editing search, focus back on list, but keep filter applied.
+				// But user needs a way to clear filter.
+				// Let's say Esc clears filter.
+				// Enter moves focus to list (stop editing search).
+				s.isSearching = false
+				s.searchBar.SetActive(false)
+				return s, nil
+			}
+		}
+		
+		var sbCmd tea.Cmd
+		s.searchBar, sbCmd = s.searchBar.Update(msg)
+		
+		// Perform search if value changed
+		// We could check if msg was a keypress
+		s.performSearch()
+		
+		return s, sbCmd
+	}
+
+	// Handle Normal Mode
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.String() {
+		case "/":
+			s.isSearching = true
+			s.searchBar.SetActive(true)
+			return s, s.searchBar.Init()
+			
+		case "esc":
+			// Clear filter if exists
+			if s.filteredItems != nil {
+				s.filteredItems = nil
+				return s, nil
+			}
+
 		case "j", "down":
 			visibleItems := s.getVisibleItems()
 			for i := range visibleItems {
@@ -170,8 +227,15 @@ func (s *ExpensesScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case " ":
 			// Toggle expand/collapse of current node
-			if s.cursor >= 0 && s.cursor < len(s.items) {
-				item := s.items[s.cursor]
+			// Only works if we are looking at real items index
+			// Map cursor (which is index in items or filteredItems) to item
+			currentList := s.items
+			if s.filteredItems != nil {
+				currentList = s.filteredItems
+			}
+			
+			if s.cursor >= 0 && s.cursor < len(currentList) {
+				item := currentList[s.cursor]
 				if len(item.node.Children) > 0 {
 					s.expandedNodes[item.fullID] = !s.expandedNodes[item.fullID]
 				}
@@ -181,10 +245,55 @@ func (s *ExpensesScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return s, nil
 }
 
+func (s *ExpensesScreen) performSearch() {
+	query := strings.ToLower(s.searchBar.Value())
+	if query == "" {
+		s.filteredItems = nil
+		return
+	}
+
+	var matches []expenseTreeItem
+	matchedIDs := make(map[string]bool)
+
+	// 1. Find matches
+	for _, item := range s.items {
+		if strings.Contains(strings.ToLower(item.fullID), query) || 
+		   strings.Contains(strings.ToLower(item.node.Label), query) {
+			matchedIDs[item.fullID] = true
+			
+			// Add ancestors
+			parts := strings.Split(item.fullID, ".")
+			for i := 1; i < len(parts); i++ {
+				parentID := strings.Join(parts[:i], ".")
+				matchedIDs[parentID] = true
+			}
+		}
+	}
+
+	// 2. Filter items preserving order
+	for _, item := range s.items {
+		if matchedIDs[item.fullID] {
+			matches = append(matches, item)
+			// Auto-expand matched parents so matches are visible
+			if len(item.node.Children) > 0 {
+				s.expandedNodes[item.fullID] = true
+			}
+		}
+	}
+	
+	s.filteredItems = matches
+	s.cursor = 0 // Reset cursor
+}
+
 // getVisibleItems returns indices of all visible items (respecting expand/collapse state)
 func (s *ExpensesScreen) getVisibleItems() []int {
+	targetList := s.items
+	if s.filteredItems != nil {
+		targetList = s.filteredItems
+	}
+
 	var visible []int
-	for i := range s.items {
+	for i := range targetList {
 		if s.isItemVisible(i) {
 			visible = append(visible, i)
 		}
@@ -194,7 +303,12 @@ func (s *ExpensesScreen) getVisibleItems() []int {
 
 // isItemVisible checks if an item should be displayed based on parent expansion state
 func (s *ExpensesScreen) isItemVisible(idx int) bool {
-	item := s.items[idx]
+	targetList := s.items
+	if s.filteredItems != nil {
+		targetList = s.filteredItems
+	}
+	
+	item := targetList[idx]
 
 	// Root-level items (depth 1) are always visible
 	if item.depth == 1 {
@@ -244,8 +358,13 @@ func (s *ExpensesScreen) updateScroll() {
 	}
 
 	// Calculate available height for tree items
-	// Height - padding (2) - title (1) - empty line (1) - hints (1) - root line (1) = height - 6
-	availableHeight := s.height - 6
+	// Height - padding (2) - title (1) - empty line (1) - hints (1) - root line (1) - searchbar (if active 3 lines) = approx height - 9
+	overhead := 6
+	if s.isSearching || s.filteredItems != nil {
+		overhead += 3
+	}
+	
+	availableHeight := s.height - overhead
 	if availableHeight < 1 {
 		return // Not enough space, don't scroll
 	}
@@ -292,15 +411,22 @@ func (s *ExpensesScreen) View() string {
 		MarginTop(1)
 
 	title := titleStyle.Render("💸 Expenses")
-	hints := hintsStyle.Render("a: add | e: edit | d: delete | j/k: navigate | Esc: back")
+	hints := hintsStyle.Render("a: add | e: edit | d: delete | j/k: navigate | /: search | Esc: back")
 
 	treeContent := s.renderExpenseTree()
+	
+	// Add search bar if active or if we have a filter
+	var searchView string
+	if s.isSearching || s.filteredItems != nil {
+		searchView = s.searchBar.View()
+	}
 
 	content := lipgloss.JoinVertical(
 		lipgloss.Left,
 		title,
 		treeContent,
 		"",
+		searchView,
 		hints,
 	)
 
@@ -308,14 +434,23 @@ func (s *ExpensesScreen) View() string {
 }
 
 func (s *ExpensesScreen) renderExpenseTree() string {
-	if len(s.items) == 0 {
+	targetList := s.items
+	if s.filteredItems != nil {
+		targetList = s.filteredItems
+	}
+
+	if len(targetList) == 0 {
 		return lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#6c7086")).
-			Render("No expenses configured")
+			Render("No expenses found")
 	}
 
 	// Calculate available height for tree items
-	availableHeight := s.height - 6
+	overhead := 6
+	if s.isSearching || s.filteredItems != nil {
+		overhead += 3
+	}
+	availableHeight := s.height - overhead
 	if availableHeight < 1 {
 		availableHeight = 1
 	}
@@ -341,7 +476,7 @@ func (s *ExpensesScreen) renderExpenseTree() string {
 
 	for i := visibleStartIdx; i < endIdx; i++ {
 		itemIdx := visibleIndices[i]
-		item := s.items[itemIdx]
+		item := targetList[itemIdx]
 		isSelected := itemIdx == s.cursor
 		line := s.renderExpenseItem(item, isSelected)
 		lines = append(lines, line)
@@ -432,15 +567,24 @@ func (s *ExpensesScreen) SetSize(width, height int) {
 }
 
 func (s *ExpensesScreen) GetSelectedID() string {
-	if s.cursor < 0 || s.cursor >= len(s.items) {
+	currentList := s.items
+	if s.filteredItems != nil {
+		currentList = s.filteredItems
+	}
+	
+	if s.cursor < 0 || s.cursor >= len(currentList) {
 		return ""
 	}
-	return s.items[s.cursor].fullID
+	return currentList[s.cursor].fullID
 }
 
 func (s *ExpensesScreen) UpdateData(cfg *config.Config) {
 	s.config = cfg
 	s.items = buildExpenseTreeItems(cfg.Expenses, "", nil)
+	s.filteredItems = nil // Reset filter on data update? Or re-filter?
+	// Resetting filter is safer to avoid stale state
+	s.searchBar.SetActive(false)
+	s.isSearching = false
 
 	// Reinitialize expandedNodes with newly loaded data
 	s.expandedNodes = make(map[string]bool)
