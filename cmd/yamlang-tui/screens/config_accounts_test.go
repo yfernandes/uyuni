@@ -36,10 +36,24 @@ func TestAccountsScreen_GetSelectedID(t *testing.T) {
 	}
 	screen := NewAccountsScreen(cfg, 100, 50)
     
-    // Default selection should be 0, which corresponds to the only row
-    // Note: iterating map order is random, so we just check if it returns *an* ID
     id := screen.GetSelectedID()
     if id == "" {
         t.Error("Expected selected ID, got empty string")
     }
+}
+
+func TestAccountsScreen_UpdateData(t *testing.T) {
+	cfg := &config.Config{
+		Accounts: map[string]config.Account{
+			"a1": {Label: "A1"},
+		},
+	}
+	screen := NewAccountsScreen(cfg, 100, 50)
+	
+	cfg.Accounts["a2"] = config.Account{Label: "A2"}
+	screen.UpdateData(cfg)
+	
+	if len(screen.table.Rows()) != 2 {
+		t.Errorf("Expected 2 rows after update, got %d", len(screen.table.Rows()))
+	}
 }

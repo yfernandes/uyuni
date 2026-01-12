@@ -1,0 +1,21 @@
+version: ""
+general:
+    user: ""
+    base_currency: ""
+    start_month: ""
+accounts:
+    acc2:
+        label: Acc 2
+        type: ""
+        start_balance: 0
+events: {}
+income: {}
+expenses: {}
+purchases:
+    defaults:
+        frequency:
+            kind: ""
+        priority:
+            level: 0
+            mode: ""
+        priority_order: ""

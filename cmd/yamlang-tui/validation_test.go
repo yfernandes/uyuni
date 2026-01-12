@@ -149,3 +149,27 @@ func TestCanDeleteIncome(t *testing.T) {
 		t.Error("Should not be able to delete last income source")
 	}
 }
+
+func TestCanDeleteEvent(t *testing.T) {
+	cfg := &config.Config{
+		Events: map[string]config.Event{
+			"ev1": {},
+		},
+		Expenses: map[string]config.ExpenseNode{
+			"exp1": {TriggeredBy: "ev1"},
+		},
+	}
+
+	// Case 1: Used by expense
+	can, _ := CanDeleteEvent(cfg, "ev1")
+	if can {
+		t.Error("Should not be able to delete event used by expense")
+	}
+
+	// Case 2: Safe to delete
+	delete(cfg.Expenses, "exp1")
+	can, _ = CanDeleteEvent(cfg, "ev1")
+	if !can {
+		t.Error("Should be able to delete unused event")
+	}
+}

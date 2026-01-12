@@ -37,3 +37,18 @@ func TestGeneralScreen_GetSelectedID(t *testing.T) {
 		t.Errorf("Expected 'general', got '%s'", id)
 	}
 }
+
+func TestGeneralScreen_UpdateData(t *testing.T) {
+	cfg := &config.Config{
+		General: config.General{User: "Old"},
+	}
+	screen := NewGeneralScreen(cfg, 100, 50)
+	
+	cfg.General.User = "New"
+	screen.UpdateData(cfg)
+	
+	rows := screen.table.Rows()
+	if rows[0][1] != "New" {
+		t.Errorf("Expected row to be updated to 'New', got %s", rows[0][1])
+	}
+}
