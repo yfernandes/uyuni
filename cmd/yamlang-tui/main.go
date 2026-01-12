@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"os"
 
@@ -19,16 +20,35 @@ var (
 )
 
 func main() {
-	if len(os.Args) < 2 {
+	// Parse flags
+	debug := flag.String("debug", "", "path to log file (enables debug logging)")
+	flag.Parse()
+
+	// Check arguments
+	args := flag.Args()
+	if len(args) < 1 {
 		fmt.Fprintln(os.Stderr, "YAMLANG TUI - Terminal User Interface")
 		fmt.Fprintf(os.Stderr, "Version: %s (commit: %s, built: %s)\n\n", Version, GitCommit, BuildTime)
-		fmt.Fprintln(os.Stderr, "Usage: yamlang-tui <config.yaml>")
+		fmt.Fprintln(os.Stderr, "Usage: yamlang-tui [flags] <config.yaml>")
+		fmt.Fprintln(os.Stderr, "\nFlags:")
+		flag.PrintDefaults()
 		fmt.Fprintln(os.Stderr, "\nExample:")
 		fmt.Fprintln(os.Stderr, "  yamlang-tui examples/configs/minimal.yaml")
+		fmt.Fprintln(os.Stderr, "  yamlang-tui -debug=debug.log examples/configs/minimal.yaml")
 		os.Exit(1)
 	}
 
-	configPath := os.Args[1]
+	configPath := args[0]
+
+	// Setup logging if enabled
+	if *debug != "" {
+		f, err := tea.LogToFile(*debug, "debug")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "fatal: could not open log file: %v\n", err)
+			os.Exit(1)
+		}
+		defer f.Close()
+	}
 
 	// Load config
 	cfg, err := config.LoadFile(configPath)
