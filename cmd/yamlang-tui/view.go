@@ -95,7 +95,7 @@ func (m Model) View() string {
 
 	// Show edit overlay if in edit mode
 	if m.editMode {
-		return m.renderEditOverlay(view)
+		return m.renderEditOverlay()
 	}
 
 	// Show general modal if open
@@ -209,7 +209,7 @@ func (m Model) renderFooter() string {
 }
 
 // renderEditOverlay renders the edit dialog as an overlay
-func (m Model) renderEditOverlay(background string) string {
+func (m Model) renderEditOverlay() string {
 	// Create a centered box for the editor with Catppuccin theme
 	catppuccinMauve := lipgloss.Color("#cba6f7")
 	catppuccinBase := lipgloss.Color("#1e1e2e")
