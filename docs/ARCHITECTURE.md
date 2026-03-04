@@ -57,6 +57,7 @@ YAMLANG follows a clean, layered architecture with clear separation of concerns:
 **Purpose**: Parse YAML and validate structure
 
 **Key Components**:
+
 - `schema.go` - Go structs that mirror YAML structure (DTOs)
 - `loader.go` - YAML loading and validation
 
@@ -69,10 +70,12 @@ YAMLANG follows a clean, layered architecture with clear separation of concerns:
 **Purpose**: Transform config into executable domain model
 
 **Key Components**:
+
 - `model.go` - Core domain types (Account, Cashflow, Purchase, etc.)
 - `compile.go` - Config → Model compilation
 
 **Key Operations**:
+
 - Flatten expense tree into list of cashflows
 - Flatten purchase tree and compute effective priorities
 - Resolve all references (accounts, events)
@@ -88,10 +91,12 @@ YAMLANG follows a clean, layered architecture with clear separation of concerns:
 **Purpose**: Run the simulation
 
 **Key Components**:
+
 - `simulate.go` - Month-by-month projection
 - `purchases.go` - Purchase scheduling ("when can I buy cool shit?")
 
 **Dependencies**:
+
 - `internal/domain` for types
 - Interfaces only (no concrete implementations):
   - `FXProvider` - for exchange rates
@@ -104,12 +109,14 @@ YAMLANG follows a clean, layered architecture with clear separation of concerns:
 **Purpose**: Extensibility via external processes
 
 **Key Components**:
+
 - `protocol.go` - JSON-RPC-ish envelope definitions
 - `client.go` - Plugin process management
 - `registry.go` - Plugin discovery and routing
 - `fx.go` - FXProvider implementation using plugins
 
 **Plugin Protocol**:
+
 - Transport: stdin/stdout
 - Format: Line-delimited JSON
 - Capabilities: `fx_rates`, `i18n`, `storage`, etc.
@@ -119,10 +126,12 @@ YAMLANG follows a clean, layered architecture with clear separation of concerns:
 **Purpose**: Internationalization and localization
 
 **Key Components**:
+
 - `catalog.go` - Message catalog loading
 - `translate.go` - Translation and formatting
 
 **Features**:
+
 - Message translation
 - Currency formatting per locale
 - Date/number formatting
@@ -132,10 +141,12 @@ YAMLANG follows a clean, layered architecture with clear separation of concerns:
 **Purpose**: Stable, documented API for external use
 
 **Key Components**:
+
 - `engine.go` - High-level engine API
 - `types.go` - Public type definitions
 
 **Design Principles**:
+
 - Stable across versions
 - Hides internal complexity
 - Well-documented
@@ -153,6 +164,7 @@ YAMLANG follows a clean, layered architecture with clear separation of concerns:
 ### 1. Pure Core
 
 The engine is **pure** - no side effects:
+
 - No file I/O
 - No network calls
 - No global state
@@ -179,6 +191,7 @@ CLI/TUI wires up concrete implementations.
 ### 3. Plugin Extensibility
 
 Anything that touches the outside world can be a plugin:
+
 - FX rate providers
 - i18n translation
 - AI categorization
@@ -189,6 +202,7 @@ Core doesn't know or care - it just sees interfaces.
 ### 4. i18n from Day 1
 
 All user-facing strings are translatable:
+
 - Engine returns **structured data** (numbers, IDs)
 - Presentation layer handles formatting per locale
 - No hardcoded strings in engine
@@ -196,6 +210,7 @@ All user-facing strings are translatable:
 ### 5. Testability
 
 Each layer is independently testable:
+
 - Config layer: test YAML parsing
 - Domain layer: test compilation and flattening
 - Engine layer: test simulation with mock dependencies
@@ -206,6 +221,7 @@ Each layer is independently testable:
 ### Expense Flattening
 
 Recursive tree walk:
+
 1. Visit each node
 2. If node has `cost` → it's an expense item
 3. Build category path from tree position

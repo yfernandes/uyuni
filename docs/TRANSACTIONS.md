@@ -105,6 +105,7 @@ txn-003,2025-09-10,checking,purchases.laptop,500.00,BRL,purchase,purchases.tech.
 ## Recommended: YAML for MVP
 
 **Why YAML:**
+
 - ✅ Human-readable and editable
 - ✅ Supports rich metadata
 - ✅ Consistent with config format
@@ -113,6 +114,7 @@ txn-003,2025-09-10,checking,purchases.laptop,500.00,BRL,purchase,purchases.tech.
 - ⚠️ Slightly larger file size (but who cares)
 
 **CSV is better for:**
+
 - Import/export to spreadsheets
 - Large volume (1000s of transactions)
 - Machine processing
@@ -161,6 +163,7 @@ transaction:
 ## Category Paths
 
 Transaction destinations can be:
+
 - Account ID: `checking`, `savings`, `emergency`
 - Expense path: `expenses.groceries.basic_food`
 - Purchase path: `purchases.tech.laptop`
@@ -171,11 +174,13 @@ Transaction destinations can be:
 **Format**: `YY-MM-DD-SEQ-LABEL`
 
 Examples:
+
 - `25-09-01-001-salary` - Sept 1, 2025, first transaction, salary
 - `25-09-05-002-groceries` - Sept 5, 2025, second transaction, groceries
 - `25-12-31-150-emergency` - Dec 31, 2025, 150th transaction, emergency
 
 Benefits:
+
 - ✅ Chronologically sortable
 - ✅ Globally unique (across all files)
 - ✅ Works in single file or split files
@@ -183,6 +188,7 @@ Benefits:
 - ✅ Sequential number prevents collisions on same day
 
 **Label**: Short hint (no spaces, lowercase), e.g.:
+
 - `salary`, `groceries`, `rent`, `laptop`, `emergency`
 - Just for human readability, not parsed
 
@@ -483,11 +489,13 @@ migrations:
 ### MVP Approach
 
 **For v0.1**: Ignore migration entirely
+
 - Old paths are just strings - no validation
 - Comparison shows "unmatched" for legacy paths
 - User can manually update transaction files if desired
 
 **For v0.2+**: Add migration support
+
 - Engine applies migrations when loading transactions
 - Normalizes historical data to current schema
 - Enables accurate long-term analysis

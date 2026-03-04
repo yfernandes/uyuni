@@ -9,12 +9,14 @@ A plugin is a **separate program** that extends YAMLANG's capabilities by implem
 ## Why Plugins?
 
 The core YAMLANG engine is **pure** - it has no side effects and doesn't do I/O. This makes it:
+
 - Deterministic
 - Fast
 - Testable
 - Portable
 
 But real-world use cases need I/O:
+
 - Fetching live FX rates from APIs
 - Storing results in cloud storage
 - Using AI for categorization
@@ -34,6 +36,7 @@ Plugins provide this extensibility **without polluting the core**.
 Every message is a JSON object with these fields:
 
 **Request** (engine → plugin):
+
 ```json
 {
   "version": "0.1",
@@ -46,6 +49,7 @@ Every message is a JSON object with these fields:
 ```
 
 **Response** (plugin → engine):
+
 ```json
 {
   "version": "0.1",
@@ -56,6 +60,7 @@ Every message is a JSON object with these fields:
 ```
 
 **Error Response**:
+
 ```json
 {
   "version": "0.1",
@@ -78,6 +83,7 @@ Provides exchange rate data.
 **Method**: `GetRates`
 
 **Request Params**:
+
 ```json
 {
   "base": "BRL",
@@ -87,6 +93,7 @@ Provides exchange rate data.
 ```
 
 **Response Result**:
+
 ```json
 {
   "base": "BRL",
@@ -111,6 +118,7 @@ Provides persistence.
 ### 1. Choose Your Language
 
 Plugins can be written in **any language** that can:
+
 - Read from stdin
 - Write to stdout
 - Parse and generate JSON
@@ -220,11 +228,13 @@ if __name__ == "__main__":
 ```
 
 Make it executable:
+
 ```bash
 chmod +x fx-plugin.py
 ```
 
 Register it:
+
 ```yaml
 plugins:
   - id: "fx.python"
@@ -252,6 +262,7 @@ echo '{"version":"0.1","id":"1","capability":"fx_rates","method":"GetRates","loc
 ```
 
 Expected output:
+
 ```json
 {"version":"0.1","id":"1","ok":true,"result":{"base":"BRL","rates":{"USD":5.6},"as_of":"2025-09"}}
 ```
@@ -259,6 +270,7 @@ Expected output:
 ## Future Protocol Extensions
 
 Future versions may add:
+
 - Bidirectional streaming
 - Binary protocol (protobuf/msgpack)
 - HTTP/gRPC transports

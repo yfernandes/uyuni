@@ -30,7 +30,4 @@ require (
 	golang.org/x/text v0.3.8 // indirect
 )
 
-// Future dependencies (commented out until needed):
-// github.com/charmbracelet/bubbletea - for TUI
-// github.com/charmbracelet/lipgloss - for TUI styling
 // golang.org/x/text - for i18n support

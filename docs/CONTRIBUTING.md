@@ -5,6 +5,7 @@ Thanks for your interest in contributing to YAMLANG!
 ## Project Goals
 
 YAMLANG is primarily a **learning project** for Go, but we welcome:
+
 - Bug reports
 - Feature suggestions
 - Documentation improvements
@@ -21,16 +22,21 @@ YAMLANG is primarily a **learning project** for Go, but we welcome:
 
 1. Clone the repository
 2. Install dependencies:
+
    ```bash
    go mod download
    ```
+
 3. Run tests:
+
    ```bash
    make test
    # or
    go test ./...
    ```
+
 4. Build:
+
    ```bash
    make build
    # or
@@ -40,7 +46,6 @@ YAMLANG is primarily a **learning project** for Go, but we welcome:
 ## Project Structure
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture documentation.
-
 
 ## Coding Guidelines
 
@@ -64,6 +69,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for detailed architecture documentation.
 - Mock external dependencies
 
 Example:
+
 ```go
 func TestCompilePurchases(t *testing.T) {
     tests := []struct {
@@ -125,6 +131,7 @@ func TestCompilePurchases(t *testing.T) {
 ## Questions?
 
 Feel free to:
+
 - Open an issue for discussion
 - Check existing issues and discussions
 - Reach out to maintainers
