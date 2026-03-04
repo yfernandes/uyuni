@@ -3,6 +3,8 @@ package i18n
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -12,12 +14,19 @@ type MessageID string
 
 // Common message IDs
 const (
-	MsgBalanceSummary    MessageID = "balance.summary"
-	MsgPurchasePlan      MessageID = "purchase.plan"
-	MsgMonthlyProjection MessageID = "monthly.projection"
-	MsgTotalIncome       MessageID = "total.income"
-	MsgTotalExpenses     MessageID = "total.expenses"
-	// TODO: Add more message IDs as needed
+	MsgBalanceSummary      MessageID = "balance.summary"
+	MsgPurchasePlan        MessageID = "purchase.plan"
+	MsgMonthlyProjection   MessageID = "monthly.projection"
+	MsgTotalIncome         MessageID = "total.income"
+	MsgTotalExpenses       MessageID = "total.expenses"
+	MsgNetCashflow         MessageID = "net.cashflow"
+	MsgMonthLabel          MessageID = "month.label"
+	MsgAccountLabel        MessageID = "account.label"
+	MsgDebtLabel           MessageID = "debt.label"
+	MsgPurchaseScheduled   MessageID = "purchase.scheduled"
+	MsgPurchaseUnaffordable MessageID = "purchase.unaffordable"
+	MsgVarianceOver        MessageID = "variance.over"
+	MsgVarianceUnder       MessageID = "variance.under"
 )
 
 // Catalog is a collection of translated messages for a locale
@@ -37,26 +46,40 @@ func NewCatalogLoader(catalogsDir string) *CatalogLoader {
 
 // Load loads a catalog for a specific locale
 func (l *CatalogLoader) Load(locale string) (Catalog, error) {
-	// TODO: Implement catalog loading
-	// 1. Build file path: catalogsDir/locale.yaml (e.g. locales/pt-BR.yaml)
-	// 2. Read YAML file
-	// 3. Unmarshal into Catalog (map[MessageID]string)
-	// 4. Return catalog
+	filePath := filepath.Join(l.catalogsDir, locale+".yaml")
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("reading catalog file %s: %w", filePath, err)
+	}
 
-	return nil, fmt.Errorf("not implemented")
+	var catalog Catalog
+	if err := yaml.Unmarshal(data, &catalog); err != nil {
+		return nil, fmt.Errorf("unmarshaling catalog file %s: %w", filePath, err)
+	}
+
+	return catalog, nil
 }
 
 // LoadAll loads all available catalogs
 func (l *CatalogLoader) LoadAll() (map[string]Catalog, error) {
-	// TODO: Implement loading all catalogs
-	// 1. List all .yaml files in catalogsDir
-	// 2. For each file, extract locale from filename
-	// 3. Load catalog
-	// 4. Return map[locale]Catalog
+	files, err := os.ReadDir(l.catalogsDir)
+	if err != nil {
+		return nil, fmt.Errorf("reading catalogs directory %s: %w", l.catalogsDir, err)
+	}
 
-	return nil, fmt.Errorf("not implemented")
+	catalogs := make(map[string]Catalog)
+	for _, file := range files {
+		if file.IsDir() || !strings.HasSuffix(file.Name(), ".yaml") {
+			continue
+		}
+
+		locale := strings.TrimSuffix(file.Name(), ".yaml")
+		catalog, err := l.Load(locale)
+		if err != nil {
+			return nil, fmt.Errorf("loading catalog for locale %s: %w", locale, err)
+		}
+		catalogs[locale] = catalog
+	}
+
+	return catalogs, nil
 }
-
-// placeholder to avoid unused import error during scaffolding
-var _ = os.ErrNotExist
-var _ = yaml.Marshal
