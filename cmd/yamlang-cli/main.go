@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"bufio"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -42,6 +44,10 @@ func main() {
 		cmdTx(os.Args[2:])
 	case "compare":
 		cmdCompare(os.Args[2:])
+	case "variance":
+		cmdVariance(os.Args[2:])
+	case "safe-to-spend":
+		cmdSafeToSpend(os.Args[2:])
 	case "version":
 		cmdVersion()
 	case "help", "-h", "--help":
@@ -196,6 +202,8 @@ func cmdTx(args []string) {
 		cmdTxSummary(subArgs)
 	case "import":
 		cmdTxImport(subArgs)
+	case "add":
+		cmdTxAdd(subArgs)
 	case "help":
 		printUsage()
 	default:
@@ -279,6 +287,110 @@ func cmdTxImport(args []string) {
 	fmt.Print(string(bytes))
 }
 
+func cmdTxAdd(args []string) {
+	if len(args) == 0 {
+		fmt.Fprintf(os.Stderr, "Error: tx add requires an output file path\n")
+		fmt.Fprintf(os.Stderr, "Usage: yamlang-cli tx add <transactions.yaml>\n")
+		os.Exit(1)
+	}
+
+	outPath := args[0]
+	reader := bufio.NewReader(os.Stdin)
+
+	prompt := func(label, defaultVal string) string {
+		if defaultVal != "" {
+			fmt.Printf("%s [%s]: ", label, defaultVal)
+		} else {
+			fmt.Printf("%s: ", label)
+		}
+		line, _ := reader.ReadString('\n')
+		line = strings.TrimSpace(line)
+		if line == "" {
+			return defaultVal
+		}
+		return line
+	}
+
+	today := time.Now().Format("2006-01-02")
+	date := prompt("Date (YYYY-MM-DD)", today)
+
+	from := prompt("From account", "")
+	to := prompt("To account/category", "")
+	amountStr := prompt("Amount", "")
+	currency := prompt("Currency", "BRL")
+	description := prompt("Description", "")
+	linkType := prompt("Type (expense/income/purchase/transfer/unplanned)", "expense")
+	configPath := prompt("Config path (e.g. expenses.groceries)", "")
+	tagsStr := prompt("Tags (comma-separated)", "")
+
+	// Parse amount
+	var amount float64
+	if _, err := fmt.Sscanf(amountStr, "%f", &amount); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: invalid amount '%s'\n", amountStr)
+		os.Exit(1)
+	}
+
+	// Generate ID: YY-MM-DD-001-label
+	dateParts := strings.Split(date, "-")
+	label := strings.ReplaceAll(strings.ToLower(to), ".", "_")
+	if len(label) > 20 {
+		label = label[:20]
+	}
+	id := fmt.Sprintf("%s-%s-%s-001-%s", dateParts[0][2:], dateParts[1], dateParts[2], label)
+
+	tx := &transactions.Transaction{
+		ID:          id,
+		Date:        date,
+		From:        from,
+		To:          to,
+		Amount:      amount,
+		Currency:    currency,
+		Description: description,
+	}
+
+	if configPath != "" || linkType != "" {
+		tx.LinkedTo = &transactions.TransactionLink{
+			Type: linkType,
+			Path: configPath,
+		}
+	}
+
+	if tagsStr != "" {
+		for _, tag := range strings.Split(tagsStr, ",") {
+			tag = strings.TrimSpace(tag)
+			if tag != "" {
+				tx.Tags = append(tx.Tags, tag)
+			}
+		}
+	}
+
+	// Load existing transactions if file exists
+	var existing []*transactions.Transaction
+	if _, err := os.Stat(outPath); err == nil {
+		loader := transactions.NewLoader()
+		existing, err = loader.Load(outPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error loading existing transactions: %v\n", err)
+			os.Exit(1)
+		}
+	}
+
+	existing = append(existing, tx)
+
+	bytes, err := transactions.FormatYAML(existing)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error formatting YAML: %v\n", err)
+		os.Exit(1)
+	}
+
+	if err := os.WriteFile(outPath, bytes, 0644); err != nil {
+		fmt.Fprintf(os.Stderr, "Error writing file: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("✓ Added transaction '%s' to '%s'\n", id, filepath.Base(outPath))
+}
+
 func cmdCompare(args []string) {
 	if len(args) < 2 {
 		fmt.Fprintf(os.Stderr, "Error: compare requires config and transactions file paths\n")
@@ -355,6 +467,231 @@ func cmdCompare(args []string) {
 	w.Flush()
 }
 
+func cmdVariance(args []string) {
+	if len(args) < 2 {
+		fmt.Fprintf(os.Stderr, "Error: variance requires config and transactions file paths\n")
+		fmt.Fprintf(os.Stderr, "Usage: yamlang-cli variance <config.yaml> <transactions.yaml> [--month YYYY-MM]\n")
+		os.Exit(1)
+	}
+
+	configPath := args[0]
+	txPath := args[1]
+
+	// Optional month filter
+	var filterMonth string
+	for i := 2; i < len(args)-1; i++ {
+		if args[i] == "--month" || args[i] == "-m" {
+			filterMonth = args[i+1]
+		}
+	}
+
+	// 1. Run Projection
+	cfg, err := config.LoadFile(configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
+		os.Exit(1)
+	}
+
+	compiler := domain.NewCompiler()
+	model, err := compiler.Compile(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error compiling model: %v\n", err)
+		os.Exit(1)
+	}
+
+	eng := engine.NewEngine(engine.Dependencies{FXProvider: &StaticFXProvider{}})
+	result, err := eng.Run(context.Background(), model)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
+		os.Exit(1)
+	}
+
+	// 2. Build projected category totals per month
+	type catMonth struct {
+		month    string
+		category string
+	}
+	projected := make(map[catMonth]float64)
+	for _, m := range result.Months {
+		if filterMonth != "" && m.Month != filterMonth {
+			continue
+		}
+		for _, cf := range m.Cashflows {
+			if cf.Kind == domain.CashflowKindExpense {
+				cat := strings.Join(cf.Category, ".")
+				if cat == "" {
+					cat = cf.ID
+				}
+				projected[catMonth{m.Month, cat}] += math.Abs(cf.Amount)
+			}
+		}
+	}
+
+	// 3. Build actual category totals per month from transactions
+	loader := transactions.NewLoader()
+	txs, err := loader.Load(txPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading transactions: %v\n", err)
+		os.Exit(1)
+	}
+
+	actual := make(map[catMonth]float64)
+	for _, tx := range txs {
+		month := tx.ParsedDate.Format("2006-01")
+		if filterMonth != "" && month != filterMonth {
+			continue
+		}
+		if tx.IsIncome() {
+			continue
+		}
+		cat := tx.To
+		if tx.LinkedTo != nil && tx.LinkedTo.Path != "" {
+			cat = tx.LinkedTo.Path
+		}
+		actual[catMonth{month, cat}] += tx.Amount
+	}
+
+	// 4. Collect all month+category combos
+	allKeys := make(map[catMonth]bool)
+	for k := range projected {
+		allKeys[k] = true
+	}
+	for k := range actual {
+		allKeys[k] = true
+	}
+
+	// Sort by month then category
+	var sorted []catMonth
+	for k := range allKeys {
+		sorted = append(sorted, k)
+	}
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].month != sorted[j].month {
+			return sorted[i].month < sorted[j].month
+		}
+		return sorted[i].category < sorted[j].category
+	})
+
+	// 5. Print variance report
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "Month\tCategory\tBudget\tActual\tVariance\tStatus")
+	for _, k := range sorted {
+		budget := projected[k]
+		act := actual[k]
+		variance := act - budget
+		status := "✓ On track"
+		if variance > 0 {
+			status = "▲ Over"
+		} else if variance < -0.01 {
+			status = "▼ Under"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%.2f\t%.2f\t%+.2f\t%s\n",
+			k.month, k.category, budget, act, variance, status)
+	}
+	w.Flush()
+}
+
+func cmdSafeToSpend(args []string) {
+	if len(args) < 2 {
+		fmt.Fprintf(os.Stderr, "Error: safe-to-spend requires config and transactions file paths\n")
+		fmt.Fprintf(os.Stderr, "Usage: yamlang-cli safe-to-spend <config.yaml> <transactions.yaml> [--month YYYY-MM]\n")
+		os.Exit(1)
+	}
+
+	configPath := args[0]
+	txPath := args[1]
+
+	// Default to current month
+	targetMonth := time.Now().Format("2006-01")
+	for i := 2; i < len(args)-1; i++ {
+		if args[i] == "--month" || args[i] == "-m" {
+			targetMonth = args[i+1]
+		}
+	}
+
+	// 1. Run Projection
+	cfg, err := config.LoadFile(configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
+		os.Exit(1)
+	}
+
+	compiler := domain.NewCompiler()
+	model, err := compiler.Compile(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error compiling model: %v\n", err)
+		os.Exit(1)
+	}
+
+	eng := engine.NewEngine(engine.Dependencies{FXProvider: &StaticFXProvider{}})
+	result, err := eng.Run(context.Background(), model)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
+		os.Exit(1)
+	}
+
+	// 2. Find projected month
+	var projMonth *engine.MonthResult
+	for _, m := range result.Months {
+		if m.Month == targetMonth {
+			projMonth = m
+			break
+		}
+	}
+	if projMonth == nil {
+		fmt.Fprintf(os.Stderr, "Error: month '%s' not found in projection\n", targetMonth)
+		os.Exit(1)
+	}
+
+	// 3. Sum actual spending for target month
+	loader := transactions.NewLoader()
+	txs, err := loader.Load(txPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error loading transactions: %v\n", err)
+		os.Exit(1)
+	}
+
+	var actualIncome, actualExpenses float64
+	for _, tx := range txs {
+		month := tx.ParsedDate.Format("2006-01")
+		if month != targetMonth {
+			continue
+		}
+		if tx.IsIncome() {
+			actualIncome += tx.Amount
+		} else {
+			actualExpenses += tx.Amount
+		}
+	}
+
+	// 4. Calculate safe-to-spend
+	// Projected budget for remaining expenses = projected total - already spent
+	projectedBudget := projMonth.Expenses
+	remainingBudget := math.Abs(projectedBudget) - actualExpenses
+
+	// Also factor in actual vs projected income
+	incomeAdjustment := actualIncome - projMonth.Income
+
+	safeToSpend := remainingBudget + incomeAdjustment
+
+	// 5. Print report
+	fmt.Printf("Safe to Spend Report — %s\n", targetMonth)
+	fmt.Println(strings.Repeat("─", 40))
+	fmt.Printf("  Projected Income:    %10.2f\n", projMonth.Income)
+	fmt.Printf("  Actual Income:       %10.2f\n", actualIncome)
+	fmt.Printf("  Income Adjustment:   %+10.2f\n", incomeAdjustment)
+	fmt.Println()
+	fmt.Printf("  Projected Expenses:  %10.2f\n", math.Abs(projectedBudget))
+	fmt.Printf("  Already Spent:       %10.2f\n", actualExpenses)
+	fmt.Printf("  Remaining Budget:    %10.2f\n", remainingBudget)
+	fmt.Println(strings.Repeat("─", 40))
+	if safeToSpend > 0 {
+		fmt.Printf("  ✓ Safe to Spend:     %10.2f\n", safeToSpend)
+	} else {
+		fmt.Printf("  ✗ Over Budget by:    %10.2f\n", math.Abs(safeToSpend))
+	}
+}
+
 type monthlyAgg struct {
 	Income   float64
 	Expenses float64
@@ -420,8 +757,13 @@ func printUsage() {
 	fmt.Println("  run <config> [-o output]    Run projection and output CSV")
 	fmt.Println("                              Use -o or --output to specify output file (default: output.csv)")
 	fmt.Println("  compare <cfg> <tx>          Compare projected vs actual transactions")
+	fmt.Println("  variance <cfg> <tx> [-m M]  Budget vs actual variance by category")
+	fmt.Println("  safe-to-spend <cfg> <tx>    Show remaining safe-to-spend for a month")
+	fmt.Println("    [-m YYYY-MM]              Defaults to current month")
 	fmt.Println("  tx <subcommand>             Manage transactions")
 	fmt.Println("    summary <file>            Show summary statistics for a transaction file")
+	fmt.Println("    import <file.csv>         Import transactions from CSV")
+	fmt.Println("    add <transactions.yaml>   Add a transaction interactively")
 	fmt.Println("  version                     Show version information")
 	fmt.Println("  help                        Show this help message")
 	fmt.Println()
@@ -429,7 +771,10 @@ func printUsage() {
 	fmt.Println("  yamlang-cli validate examples/configs/minimal.yaml")
 	fmt.Println("  yamlang-cli run examples/configs/minimal.yaml -o projection.csv")
 	fmt.Println("  yamlang-cli tx summary examples/transactions.yaml")
+	fmt.Println("  yamlang-cli tx add examples/transactions.yaml")
 	fmt.Println("  yamlang-cli compare examples/configs/minimal.yaml examples/transactions.yaml")
+	fmt.Println("  yamlang-cli variance examples/configs/minimal.yaml examples/transactions.yaml")
+	fmt.Println("  yamlang-cli safe-to-spend examples/configs/minimal.yaml examples/transactions.yaml")
 }
 
 // Helper functions to count nested items
