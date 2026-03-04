@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -70,10 +71,12 @@ func (c *Compiler) Compile(cfg *config.Config) (*Model, error) {
 	// 5. Flatten and compile purchases with effective priorities
 	var purchases []*Purchase
 	if cfg.Purchases.Items != nil {
-		purchases, err = c.flattenPurchases(cfg, cfg.Purchases.Items, cfg.Purchases.Defaults, []string{"purchases"}, 0, 1)
+		var purchaseCashflows []*Cashflow
+		purchases, purchaseCashflows, err = c.flattenPurchases(cfg, cfg.Purchases.Items, cfg.Purchases.Defaults, []string{"purchases"}, 0, 1)
 		if err != nil {
 			return nil, fmt.Errorf("failed to flatten purchases: %w", err)
 		}
+		cashflows = append(cashflows, purchaseCashflows...)
 	}
 
 	// 6. Compile investment policy
@@ -166,8 +169,9 @@ func (c *Compiler) flattenExpenses(cfg *config.Config, expenses map[string]confi
 }
 
 // flattenPurchases recursively flattens the purchase tree and computes effective priorities
-func (c *Compiler) flattenPurchases(cfg *config.Config, purchases map[string]config.PurchaseNode, defaults config.PurchaseDefaults, parentPath []string, parentPriority int, quantityMultiplier int) ([]*Purchase, error) {
+func (c *Compiler) flattenPurchases(cfg *config.Config, purchases map[string]config.PurchaseNode, defaults config.PurchaseDefaults, parentPath []string, parentPriority int, quantityMultiplier int) ([]*Purchase, []*Cashflow, error) {
 	var result []*Purchase
+	var cashflows []*Cashflow
 
 	for key, node := range purchases {
 		// Skip the defaults key - it's not a purchase item
@@ -235,44 +239,146 @@ func (c *Compiler) flattenPurchases(cfg *config.Config, purchases map[string]con
 
 		// If the node has children, recurse
 		if len(node.Children) > 0 {
-			childPurchases, err := c.flattenPurchases(cfg, node.Children, defaults, currentPath, effectivePriority, effectiveQty)
+			childPurchases, childCashflows, err := c.flattenPurchases(cfg, node.Children, defaults, currentPath, effectivePriority, effectiveQty)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			result = append(result, childPurchases...)
+			cashflows = append(cashflows, childCashflows...)
 		}
 
 		// If the node has a cost, it's a purchase item (not just a category)
 		if node.Cost > 0 {
-			// Validate cost is positive
-			if node.Cost < 0 {
-				return nil, fmt.Errorf("purchase item %q has negative cost: %v", strings.Join(currentPath, "."), node.Cost)
-			}
+			totalCost := node.Cost * float64(effectiveQty)
+			purchaseID := strings.Join(currentPath, ".")
 
-			// Create the Purchase object
-			// Compile the schedule
-			compiledSchedule, err := compileSchedule(cfg, schedule)
-			if err != nil {
-				return nil, fmt.Errorf("purchase item %q: invalid schedule: %w", strings.Join(currentPath, "."), err)
-			}
+			// If payment is specified, expand to cashflows instead of purchase
+			if node.Payment != nil {
+				expanded, err := c.expandPurchasePayment(cfg, purchaseID, firstNonEmpty(node.Label, key), totalCost, node.Account, node.Payment, node.Meta)
+				if err != nil {
+					return nil, nil, fmt.Errorf("purchase item %q: %w", purchaseID, err)
+				}
+				cashflows = append(cashflows, expanded...)
+			} else {
+				compiledSchedule, err := compileSchedule(cfg, schedule)
+				if err != nil {
+					return nil, nil, fmt.Errorf("purchase item %q: invalid schedule: %w", purchaseID, err)
+				}
 
-			purchase := &Purchase{
-				ID:                "purchases." + strings.Join(currentPath, "."),
-				Label:             key,
-				Cost:              node.Cost * float64(effectiveQty),
-				Account:           node.Account,
-				CategoryPath:      currentPath,
-				EffectivePriority: effectivePriority,
-				Schedule:          compiledSchedule,
-				Metadata:          node.Meta,
+				result = append(result, &Purchase{
+					ID:                "purchases." + purchaseID,
+					Label:             key,
+					Cost:              totalCost,
+					Account:           node.Account,
+					CategoryPath:      currentPath,
+					EffectivePriority: effectivePriority,
+					Schedule:          compiledSchedule,
+					Metadata:          node.Meta,
+				})
 			}
-
-			result = append(result, purchase)
 		}
 
 		// Validate that node has either cost or children
 		if node.Cost == 0 && len(node.Children) == 0 {
-			return nil, fmt.Errorf("purchase item %q has neither cost nor children", strings.Join(currentPath, "."))
+			return nil, nil, fmt.Errorf("purchase item %q has neither cost nor children", strings.Join(currentPath, "."))
+		}
+	}
+
+	return result, cashflows, nil
+}
+
+func (c *Compiler) expandPurchasePayment(cfg *config.Config, id string, label string, cost float64, account string, payment *config.Payment, meta map[string]interface{}) ([]*Cashflow, error) {
+	resolvedAccount, err := resolveAccount(cfg, account)
+	if err != nil {
+		return nil, err
+	}
+
+	startMonth := cfg.General.StartMonth
+	if payment.StartMonth != "" {
+		startMonth = payment.StartMonth
+	}
+	start, err := parseMonth(startMonth)
+	if err != nil {
+		return nil, err
+	}
+
+	var result []*Cashflow
+	principal := cost
+
+	if payment.DownPayment > 0 {
+		principal = cost - payment.DownPayment
+		result = append(result, &Cashflow{
+			ID:           id + ".down_payment",
+			Label:        label + " (down payment)",
+			Kind:         CashflowKindExpense,
+			Amount:       payment.DownPayment,
+			Account:      resolvedAccount,
+			CategoryPath: []string{id, "down_payment"},
+			Schedule:     RecurrenceSchedule{Kind: ScheduleKindOnce, StartMonth: start},
+			Metadata:     meta,
+		})
+	}
+
+	switch payment.Method {
+	case "cash":
+		result = append(result, &Cashflow{
+			ID:           id + ".payment",
+			Label:        label + " (cash)",
+			Kind:         CashflowKindExpense,
+			Amount:       principal,
+			Account:      resolvedAccount,
+			CategoryPath: []string{id, "payment"},
+			Schedule:     RecurrenceSchedule{Kind: ScheduleKindOnce, StartMonth: start},
+			Metadata:     meta,
+		})
+	case "installments":
+		amt := installmentAmount(principal, payment.Count)
+		result = append(result, &Cashflow{
+			ID:           id + ".installments",
+			Label:        label + " (installments)",
+			Kind:         CashflowKindExpense,
+			Amount:       amt,
+			Account:      resolvedAccount,
+			CategoryPath: []string{id, "installments"},
+			Schedule: RecurrenceSchedule{
+				Kind:       ScheduleKindParcelado,
+				Frequency:  &Frequency{Unit: FrequencyUnitMonth, Every: 1},
+				StartMonth: start,
+				Count:      payment.Count,
+			},
+			Metadata: meta,
+		})
+	case "financing_price":
+		pmt := pricePayment(principal, payment.Rate, payment.Count)
+		result = append(result, &Cashflow{
+			ID:           id + ".financing",
+			Label:        label + " (financing PRICE)",
+			Kind:         CashflowKindExpense,
+			Amount:       math.Round(pmt*100) / 100,
+			Account:      resolvedAccount,
+			CategoryPath: []string{id, "financing"},
+			Schedule: RecurrenceSchedule{
+				Kind:       ScheduleKindParcelado,
+				Frequency:  &Frequency{Unit: FrequencyUnitMonth, Every: 1},
+				StartMonth: start,
+				Count:      payment.Count,
+			},
+			Metadata: meta,
+		})
+	case "financing_sac":
+		payments := sacPayments(principal, payment.Rate, payment.Count)
+		for i, pmt := range payments {
+			monthOffset := start.AddDate(0, i, 0)
+			result = append(result, &Cashflow{
+				ID:           fmt.Sprintf("%s.sac.%d", id, i+1),
+				Label:        fmt.Sprintf("%s (SAC %d/%d)", label, i+1, payment.Count),
+				Kind:         CashflowKindExpense,
+				Amount:       math.Round(pmt*100) / 100,
+				Account:      resolvedAccount,
+				CategoryPath: []string{id, "sac"},
+				Schedule:     RecurrenceSchedule{Kind: ScheduleKindOnce, StartMonth: monthOffset},
+				Metadata:     meta,
+			})
 		}
 	}
 
@@ -334,7 +440,10 @@ func compileSchedule(cfg *config.Config, schedule *config.Schedule) (RecurrenceS
 		return RecurrenceSchedule{}, fmt.Errorf("unsupported schedule kind '%s'", schedule.Kind)
 	}
 
-	if schedule.Frequency != nil {
+	// Resolve pattern to frequency
+	if schedule.Pattern != "" {
+		compiled.Frequency = resolvePattern(schedule.Pattern)
+	} else if schedule.Frequency != nil {
 		if schedule.Frequency.Every <= 0 {
 			return RecurrenceSchedule{}, fmt.Errorf("schedule frequency.every must be positive")
 		}
@@ -389,6 +498,19 @@ func compileSchedule(cfg *config.Config, schedule *config.Schedule) (RecurrenceS
 	}
 
 	return compiled, nil
+}
+
+func resolvePattern(pattern string) *Frequency {
+	switch pattern {
+	case "bimonthly":
+		return &Frequency{Unit: FrequencyUnitMonth, Every: 2}
+	case "quarterly":
+		return &Frequency{Unit: FrequencyUnitMonth, Every: 3}
+	case "semiannually":
+		return &Frequency{Unit: FrequencyUnitMonth, Every: 6}
+	default:
+		return nil
+	}
 }
 
 func defaultRecurringSchedule(cfg *config.Config) (RecurrenceSchedule, error) {
@@ -503,35 +625,63 @@ func (c *Compiler) compileEvents(cfg *config.Config) (map[string]*Event, error) 
 	return events, nil
 }
 
-// compileIncome converts config income to domain cashflows
+// compileIncome converts config income to domain cashflows (two-pass: base then derived)
 func (c *Compiler) compileIncome(cfg *config.Config) ([]*Cashflow, error) {
 	if len(cfg.Income) == 0 {
-		return nil, nil // No income is valid
+		return nil, nil
 	}
 
 	var cashflows []*Cashflow
+	baseAmounts := make(map[string]float64)
+
+	// Pass 1: base income
 	for id, inc := range cfg.Income {
-		// For MVP, only support base income (derived income is future feature)
-		if inc.Kind != "" && inc.Kind != "base" {
-			return nil, fmt.Errorf("income '%s': only 'base' kind is supported in MVP (got '%s')", id, inc.Kind)
+		if inc.Kind == "derived" {
+			continue
 		}
 
-		// Resolve account
 		account, err := resolveAccount(cfg, inc.Account)
 		if err != nil {
 			return nil, fmt.Errorf("income '%s': %w", id, err)
 		}
-
-		// Compile schedule (default to monthly recurring)
 		schedule, err := compileSchedule(cfg, inc.Schedule)
 		if err != nil {
 			return nil, fmt.Errorf("income '%s': %w", id, err)
 		}
-
-		// Income amounts are positive
-		amount := inc.Amount
-		if amount < 0 {
+		if inc.Amount < 0 {
 			return nil, fmt.Errorf("income '%s' amount must be positive", id)
+		}
+
+		baseAmounts[id] = inc.Amount
+		cashflows = append(cashflows, &Cashflow{
+			ID:           "income." + id,
+			Label:        firstNonEmpty(inc.Label, id),
+			Kind:         CashflowKindIncome,
+			Amount:       inc.Amount,
+			Account:      account,
+			CategoryPath: []string{"income", id},
+			Schedule:     schedule,
+			Metadata:     inc.Meta,
+		})
+	}
+
+	// Pass 2: derived income
+	for id, inc := range cfg.Income {
+		if inc.Kind != "derived" {
+			continue
+		}
+
+		amount, err := evaluateFormula(inc.Formula, baseAmounts)
+		if err != nil {
+			return nil, fmt.Errorf("income '%s': %w", id, err)
+		}
+		account, err := resolveAccount(cfg, inc.Account)
+		if err != nil {
+			return nil, fmt.Errorf("income '%s': %w", id, err)
+		}
+		schedule, err := compileSchedule(cfg, inc.Schedule)
+		if err != nil {
+			return nil, fmt.Errorf("income '%s': %w", id, err)
 		}
 
 		cashflows = append(cashflows, &Cashflow{
@@ -547,6 +697,35 @@ func (c *Compiler) compileIncome(cfg *config.Config) ([]*Cashflow, error) {
 	}
 
 	return cashflows, nil
+}
+
+func evaluateFormula(formula *config.Formula, baseAmounts map[string]float64) (float64, error) {
+	if formula == nil {
+		return 0, fmt.Errorf("formula is required for derived income")
+	}
+	switch formula.Type {
+	case "sum":
+		var total float64
+		for _, input := range formula.Inputs {
+			amt, ok := baseAmounts[input]
+			if !ok {
+				return 0, fmt.Errorf("formula input '%s' not found in base income", input)
+			}
+			total += amt
+		}
+		return total, nil
+	case "percent_of":
+		if len(formula.Inputs) != 1 {
+			return 0, fmt.Errorf("percent_of formula requires exactly 1 input")
+		}
+		amt, ok := baseAmounts[formula.Inputs[0]]
+		if !ok {
+			return 0, fmt.Errorf("formula input '%s' not found in base income", formula.Inputs[0])
+		}
+		return amt * formula.Rate / 100, nil
+	default:
+		return 0, fmt.Errorf("unsupported formula type '%s'", formula.Type)
+	}
 }
 
 // compileDebts converts config debts to domain cashflows

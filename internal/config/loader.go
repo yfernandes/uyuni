@@ -230,10 +230,46 @@ func (l *Loader) validateIncome(cfg *Config) error {
 			}
 		}
 
+		if income.Kind == "derived" {
+			if income.Formula == nil {
+				return fmt.Errorf("income '%s': formula is required for derived income", id)
+			}
+			if err := l.validateFormula("income."+id, income.Formula, cfg); err != nil {
+				return err
+			}
+		}
+
 		if income.Formula != nil {
 			if income.Kind != "derived" {
 				return fmt.Errorf("income '%s': formula is only valid for derived income", id)
 			}
+		}
+	}
+	return nil
+}
+
+func (l *Loader) validateFormula(path string, f *Formula, cfg *Config) error {
+	if f.Type != "sum" && f.Type != "percent_of" {
+		return fmt.Errorf("%s.formula.type '%s' is invalid (must be 'sum' or 'percent_of')", path, f.Type)
+	}
+	if len(f.Inputs) == 0 {
+		return fmt.Errorf("%s.formula.inputs must not be empty", path)
+	}
+	for _, input := range f.Inputs {
+		inc, ok := cfg.Income[input]
+		if !ok {
+			return fmt.Errorf("%s.formula: input '%s' references unknown income", path, input)
+		}
+		if inc.Kind != "base" {
+			return fmt.Errorf("%s.formula: input '%s' must be base income (got '%s')", path, input, inc.Kind)
+		}
+	}
+	if f.Type == "percent_of" {
+		if len(f.Inputs) != 1 {
+			return fmt.Errorf("%s.formula: percent_of requires exactly 1 input", path)
+		}
+		if f.Rate <= 0 || f.Rate > 100 {
+			return fmt.Errorf("%s.formula.rate must be between 0 and 100", path)
 		}
 	}
 	return nil
@@ -338,6 +374,11 @@ func (l *Loader) validatePurchaseNode(path string, node *PurchaseNode) error {
 				return err
 			}
 		}
+		if node.Payment != nil {
+			if err := l.validatePayment(path, node.Payment); err != nil {
+				return err
+			}
+		}
 	}
 
 	// Validate children recursively
@@ -347,6 +388,30 @@ func (l *Loader) validatePurchaseNode(path string, node *PurchaseNode) error {
 		}
 	}
 
+	return nil
+}
+
+func (l *Loader) validatePayment(path string, p *Payment) error {
+	validMethods := map[string]bool{"cash": true, "installments": true, "financing_price": true, "financing_sac": true}
+	if !validMethods[p.Method] {
+		return fmt.Errorf("%s.payment.method '%s' is invalid (must be 'cash', 'installments', 'financing_price', or 'financing_sac')", path, p.Method)
+	}
+	if p.Method == "installments" || p.Method == "financing_price" || p.Method == "financing_sac" {
+		if p.Count <= 0 {
+			return fmt.Errorf("%s.payment.count must be positive for %s", path, p.Method)
+		}
+	}
+	if p.Method == "financing_price" || p.Method == "financing_sac" {
+		if p.Rate <= 0 {
+			return fmt.Errorf("%s.payment.rate must be positive for %s", path, p.Method)
+		}
+	}
+	if p.DownPayment < 0 {
+		return fmt.Errorf("%s.payment.down_payment cannot be negative", path)
+	}
+	if p.StartMonth != "" && !isValidYYYYMM(p.StartMonth) {
+		return fmt.Errorf("%s.payment.start_month '%s' must be in YYYY-MM format", path, p.StartMonth)
+	}
 	return nil
 }
 
@@ -441,8 +506,19 @@ func (l *Loader) validateSchedule(path string, schedule *Schedule) error {
 		return fmt.Errorf("%s.kind '%s' is invalid (must be 'recurring', 'once', or 'parcelado')", path, schedule.Kind)
 	}
 
-	if schedule.Kind == "recurring" && schedule.Frequency == nil {
-		return fmt.Errorf("%s: frequency is required for recurring schedules", path)
+	// Validate pattern
+	if schedule.Pattern != "" {
+		validPatterns := map[string]bool{"bimonthly": true, "quarterly": true, "semiannually": true}
+		if !validPatterns[schedule.Pattern] {
+			return fmt.Errorf("%s.pattern '%s' is invalid (must be 'bimonthly', 'quarterly', or 'semiannually')", path, schedule.Pattern)
+		}
+		if schedule.Frequency != nil {
+			return fmt.Errorf("%s: cannot specify both pattern and frequency", path)
+		}
+	}
+
+	if schedule.Kind == "recurring" && schedule.Frequency == nil && schedule.Pattern == "" {
+		return fmt.Errorf("%s: frequency or pattern is required for recurring schedules", path)
 	}
 
 	if schedule.Frequency != nil {
@@ -457,6 +533,11 @@ func (l *Loader) validateSchedule(path string, schedule *Schedule) error {
 				return fmt.Errorf("%s: start_month is required for non-monthly recurring schedules (every %d %s)", path, schedule.Frequency.Every, schedule.Frequency.Unit)
 			}
 		}
+	}
+
+	// Pattern-based schedules are always non-monthly, so start_month is required
+	if schedule.Pattern != "" && schedule.StartMonth == "" {
+		return fmt.Errorf("%s: start_month is required for pattern-based schedules (pattern: %s)", path, schedule.Pattern)
 	}
 
 	if schedule.StartMonth != "" && !isDecorator(schedule.StartMonth) && !isValidYYYYMM(schedule.StartMonth) {

@@ -128,7 +128,7 @@ func TestFlattenPurchasesWithQuantity(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			purchases, err := c.flattenPurchases(baseTestConfig(), tt.purchases, defaults, []string{"root"}, 0, 1)
+			purchases, _, err := c.flattenPurchases(baseTestConfig(), tt.purchases, defaults, []string{"root"}, 0, 1)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

@@ -544,3 +544,170 @@ func TestLoaderValidatePurchasePriorityOrder(t *testing.T) {
 		t.Errorf("expected error about priority_order, got: %v", err)
 	}
 }
+
+func TestValidateSchedulePattern(t *testing.T) {
+	loader := NewLoader()
+
+	t.Run("valid pattern", func(t *testing.T) {
+		s := &Schedule{Kind: "recurring", Pattern: "quarterly", StartMonth: "2024-01"}
+		if err := loader.validateSchedule("test", s); err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("invalid pattern", func(t *testing.T) {
+		s := &Schedule{Kind: "recurring", Pattern: "weekly", StartMonth: "2024-01"}
+		err := loader.validateSchedule("test", s)
+		if err == nil {
+			t.Fatal("expected error for invalid pattern")
+		}
+		if !strings.Contains(err.Error(), "invalid") {
+			t.Errorf("expected invalid pattern error, got: %v", err)
+		}
+	})
+
+	t.Run("pattern and frequency conflict", func(t *testing.T) {
+		s := &Schedule{Kind: "recurring", Pattern: "quarterly", Frequency: &Frequency{Unit: "month", Every: 1}, StartMonth: "2024-01"}
+		err := loader.validateSchedule("test", s)
+		if err == nil {
+			t.Fatal("expected error for pattern+frequency conflict")
+		}
+		if !strings.Contains(err.Error(), "both") {
+			t.Errorf("expected conflict error, got: %v", err)
+		}
+	})
+
+	t.Run("pattern without start_month", func(t *testing.T) {
+		s := &Schedule{Kind: "recurring", Pattern: "bimonthly"}
+		err := loader.validateSchedule("test", s)
+		if err == nil {
+			t.Fatal("expected error for pattern without start_month")
+		}
+	})
+}
+
+func TestValidateDerivedIncome(t *testing.T) {
+	loader := NewLoader()
+
+	baseCfg := func() *Config {
+		return &Config{
+			Version: "0.1",
+			General: General{User: "test", BaseCurrency: "BRL", StartMonth: "2025-01", HorizonMonths: 12},
+			Accounts: map[string]Account{
+				"checking": {Label: "Checking", Type: "checking"},
+			},
+			Income: map[string]Income{
+				"salary": {Label: "Salary", Kind: "base", Amount: 5000, Account: "checking"},
+			},
+			Expenses: map[string]ExpenseNode{"rent": {Label: "Rent", Cost: 1000}},
+			Purchases: PurchasesSection{
+				Defaults: PurchaseDefaults{
+					Frequency:     Schedule{Kind: "once"},
+					Priority:      Priority{Mode: "absolute", Level: 0},
+					PriorityOrder: "asc",
+				},
+			},
+		}
+	}
+
+	t.Run("derived without formula", func(t *testing.T) {
+		cfg := baseCfg()
+		cfg.Income["bonus"] = Income{Label: "Bonus", Kind: "derived", Account: "checking"}
+		err := loader.Validate(cfg)
+		if err == nil || !strings.Contains(err.Error(), "formula is required") {
+			t.Errorf("expected 'formula is required' error, got: %v", err)
+		}
+	})
+
+	t.Run("derived with invalid formula type", func(t *testing.T) {
+		cfg := baseCfg()
+		cfg.Income["bonus"] = Income{Label: "Bonus", Kind: "derived", Account: "checking", Formula: &Formula{Type: "bad", Inputs: []string{"salary"}}}
+		err := loader.Validate(cfg)
+		if err == nil || !strings.Contains(err.Error(), "invalid") {
+			t.Errorf("expected invalid type error, got: %v", err)
+		}
+	})
+
+	t.Run("formula referencing unknown income", func(t *testing.T) {
+		cfg := baseCfg()
+		cfg.Income["bonus"] = Income{Label: "Bonus", Kind: "derived", Account: "checking", Formula: &Formula{Type: "sum", Inputs: []string{"nonexistent"}}}
+		err := loader.Validate(cfg)
+		if err == nil || !strings.Contains(err.Error(), "unknown income") {
+			t.Errorf("expected unknown income error, got: %v", err)
+		}
+	})
+
+	t.Run("percent_of with wrong input count", func(t *testing.T) {
+		cfg := baseCfg()
+		cfg.Income["salary2"] = Income{Label: "Salary2", Kind: "base", Amount: 3000, Account: "checking"}
+		cfg.Income["bonus"] = Income{Label: "Bonus", Kind: "derived", Account: "checking", Formula: &Formula{Type: "percent_of", Inputs: []string{"salary", "salary2"}, Rate: 10}}
+		err := loader.Validate(cfg)
+		if err == nil || !strings.Contains(err.Error(), "exactly 1") {
+			t.Errorf("expected 'exactly 1' error, got: %v", err)
+		}
+	})
+
+	t.Run("percent_of with rate out of range", func(t *testing.T) {
+		cfg := baseCfg()
+		cfg.Income["bonus"] = Income{Label: "Bonus", Kind: "derived", Account: "checking", Formula: &Formula{Type: "percent_of", Inputs: []string{"salary"}, Rate: 150}}
+		err := loader.Validate(cfg)
+		if err == nil || !strings.Contains(err.Error(), "rate") {
+			t.Errorf("expected rate error, got: %v", err)
+		}
+	})
+
+	t.Run("valid sum formula", func(t *testing.T) {
+		cfg := baseCfg()
+		cfg.Income["total"] = Income{Label: "Total", Kind: "derived", Account: "checking", Formula: &Formula{Type: "sum", Inputs: []string{"salary"}}}
+		err := loader.Validate(cfg)
+		if err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+}
+
+func TestValidatePayment(t *testing.T) {
+	loader := NewLoader()
+
+	t.Run("invalid method", func(t *testing.T) {
+		err := loader.validatePayment("test", &Payment{Method: "barter"})
+		if err == nil || !strings.Contains(err.Error(), "invalid") {
+			t.Errorf("expected invalid method error, got: %v", err)
+		}
+	})
+
+	t.Run("installments without count", func(t *testing.T) {
+		err := loader.validatePayment("test", &Payment{Method: "installments"})
+		if err == nil || !strings.Contains(err.Error(), "count") {
+			t.Errorf("expected count error, got: %v", err)
+		}
+	})
+
+	t.Run("financing without rate", func(t *testing.T) {
+		err := loader.validatePayment("test", &Payment{Method: "financing_price", Count: 12})
+		if err == nil || !strings.Contains(err.Error(), "rate") {
+			t.Errorf("expected rate error, got: %v", err)
+		}
+	})
+
+	t.Run("negative down payment", func(t *testing.T) {
+		err := loader.validatePayment("test", &Payment{Method: "cash", DownPayment: -100})
+		if err == nil || !strings.Contains(err.Error(), "down_payment") {
+			t.Errorf("expected down_payment error, got: %v", err)
+		}
+	})
+
+	t.Run("valid cash", func(t *testing.T) {
+		err := loader.validatePayment("test", &Payment{Method: "cash"})
+		if err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("valid financing_price", func(t *testing.T) {
+		err := loader.validatePayment("test", &Payment{Method: "financing_price", Count: 12, Rate: 0.12})
+		if err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	})
+}

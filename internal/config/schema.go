@@ -124,25 +124,36 @@ type PurchaseDefaults struct {
 // PurchaseNode can be a category or purchase item
 type PurchaseNode struct {
 	// Category/Item metadata
-	Label       string                 `yaml:"label,omitempty"`
-	Desc        string                 `yaml:"desc,omitempty"` // description
-	Notes       string                 `yaml:"notes,omitempty"`
-	Tags        []string               `yaml:"tags,omitempty"`
-	Priority    *Priority              `yaml:"priority,omitempty"`
-	P           *int                   `yaml:"$P,omitempty"` // syntactic sugar for priority
-	Children    map[string]PurchaseNode `yaml:",inline"`
+	Label    string                 `yaml:"label,omitempty"`
+	Desc     string                 `yaml:"desc,omitempty"` // description
+	Notes    string                 `yaml:"notes,omitempty"`
+	Tags     []string               `yaml:"tags,omitempty"`
+	Priority *Priority              `yaml:"priority,omitempty"`
+	P        *int                   `yaml:"$P,omitempty"` // syntactic sugar for priority
 
 	// Item fields
-	Cost         float64                `yaml:"cost,omitempty"`
-	Quantity     int                    `yaml:"quantity,omitempty"` // multiplier (default 1)
-	Currency     string                 `yaml:"currency,omitempty"`
-	Account      string                 `yaml:"account,omitempty"`
-	PlannedMonth string                 `yaml:"planned_month,omitempty"`
-	Schedule     *Schedule              `yaml:"schedule,omitempty"`
-	Frequency    *Schedule              `yaml:"frequency,omitempty"` // synonym for schedule (for now)
-	Starts       string                 `yaml:"starts,omitempty"` // TODO: support complex conditions
-	TriggeredBy  string                 `yaml:"$triggeredBy,omitempty"`
+	Cost         float64   `yaml:"cost,omitempty"`
+	Payment      *Payment  `yaml:"payment,omitempty"`
+	Quantity     int       `yaml:"quantity,omitempty"` // multiplier (default 1)
+	Currency     string    `yaml:"currency,omitempty"`
+	Account      string    `yaml:"account,omitempty"`
+	PlannedMonth string    `yaml:"planned_month,omitempty"`
+	Schedule     *Schedule `yaml:"schedule,omitempty"`
+	Frequency    *Schedule `yaml:"frequency,omitempty"` // synonym for schedule (for now)
+	Starts       string    `yaml:"starts,omitempty"`    // TODO: support complex conditions
+	TriggeredBy  string    `yaml:"$triggeredBy,omitempty"`
 	Meta         map[string]interface{} `yaml:"meta,omitempty"`
+
+	Children map[string]PurchaseNode `yaml:",inline"`
+}
+
+// Payment describes how a purchase is paid for
+type Payment struct {
+	Method      string  `yaml:"method"`                  // cash, installments, financing_price, financing_sac
+	Count       int     `yaml:"count,omitempty"`          // number of installments
+	DownPayment float64 `yaml:"down_payment,omitempty"`   // optional upfront amount
+	Rate        float64 `yaml:"rate,omitempty"`            // annual interest rate as decimal (e.g. 0.12 for 12%)
+	StartMonth  string  `yaml:"start_month,omitempty"`     // YYYY-MM
 }
 
 // Priority describes purchase priority
@@ -178,6 +189,7 @@ func (p *Priority) UnmarshalYAML(unmarshal func(interface{}) error) error {
 // Schedule describes when and how often something happens
 type Schedule struct {
 	Kind        string     `yaml:"kind"` // "recurring", "once", "parcelado"
+	Pattern     string     `yaml:"pattern,omitempty"` // bimonthly, quarterly, semiannually
 	Frequency   *Frequency `yaml:"frequency,omitempty"`
 	Unit        string     `yaml:"unit,omitempty"` // shorthand: frequency.unit (flattened format)
 	Every       int        `yaml:"every,omitempty"` // shorthand: frequency.every (flattened format)

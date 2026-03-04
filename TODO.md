@@ -5,6 +5,7 @@ This file tracks upcoming work. See `PROGRESS.md` for completed tasks.
 ## Phase 3: Supporting Features
 
 ### i18n ✅
+
 - [x] `internal/i18n/`
   - [x] Load message catalogs from YAML files
   - [x] Implement `T()` translator with fallback
@@ -12,6 +13,7 @@ This file tracks upcoming work. See `PROGRESS.md` for completed tasks.
   - [x] Add `en-US`, `pt-BR`, `es-ES` locale catalogs
 
 ### Plugin System ✅
+
 - [x] `internal/plugins/client.go`
   - [x] Process management (Start/Stop)
   - [x] RPC implementation (stdin/stdout)
@@ -28,6 +30,7 @@ This file tracks upcoming work. See `PROGRESS.md` for completed tasks.
 ## Phase 4: Polish & Advanced
 
 ### TUI (`cmd/yamlang-tui/`)
+
 - [x] Bubble Tea implementation
 - [x] Monthly timeline view
 - [x] Purchase list view
@@ -35,7 +38,10 @@ This file tracks upcoming work. See `PROGRESS.md` for completed tasks.
 - [ ] Interactive "What If" scenario editing
 
 ### Advanced Spec
-- [ ] **Derived Income**: Sum formulas, % of other income
+
+- [x] **Derived Income**: Sum formulas, % of other income
+- [x] **Schedule Patterns**: Quarterly, Semiannually, Bimonthly
+- [x] **Advanced Payments**: PRICE/SAC financing tables
 - [ ] **Scenario Comparison**: Compare multiple config files side-by-side
 - [ ] **Web UI**: Optional REST API + React frontend
 
@@ -43,7 +49,6 @@ This file tracks upcoming work. See `PROGRESS.md` for completed tasks.
 
 ## Phase 5: Future Spec Enhancements
 
-- [ ] **Advanced Payments**: PRICE/SAC financing tables
-- [ ] **Schedule Patterns**: Quarterly, Semiannually, Custom dates
 - [ ] **Variable Tracking**: Historical averages for variable expenses
 - [ ] **Bank Integration**: Open Banking / Plaid / OFX integration
+

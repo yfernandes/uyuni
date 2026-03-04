@@ -684,7 +684,7 @@ func TestFlattenPurchases(t *testing.T) {
 	compiler := NewCompiler()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			purchases, err := compiler.flattenPurchases(baseTestConfig(), tt.purchases, tt.defaults, tt.parentPath, tt.parentPriority, 1)
+			purchases, _, err := compiler.flattenPurchases(baseTestConfig(), tt.purchases, tt.defaults, tt.parentPath, tt.parentPriority, 1)
 
 			if tt.shouldError && err == nil {
 				t.Errorf("expected error, got nil")
@@ -725,7 +725,7 @@ func TestEffectivePriority(t *testing.T) {
 	compiler := NewCompiler()
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			purchases, err := compiler.flattenPurchases(
+			purchases, _, err := compiler.flattenPurchases(
 				baseTestConfig(),
 				map[string]config.PurchaseNode{
 					"item": {
@@ -2296,6 +2296,317 @@ func TestCompileSchedule(t *testing.T) {
 
 			if !tt.shouldError && tt.checkFn != nil {
 				tt.checkFn(t, schedule)
+			}
+		})
+	}
+}
+func TestCompileSchedulePattern(t *testing.T) {
+	tests := []struct {
+		name      string
+		pattern   string
+		wantEvery int
+	}{
+		{"bimonthly", "bimonthly", 2},
+		{"quarterly", "quarterly", 3},
+		{"semiannually", "semiannually", 6},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := baseTestConfig()
+			schedule, err := compileSchedule(cfg, &config.Schedule{
+				Kind:       "recurring",
+				Pattern:    tt.pattern,
+				StartMonth: "2024-01",
+			})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if schedule.Frequency == nil {
+				t.Fatal("expected frequency to be set")
+			}
+			if schedule.Frequency.Every != tt.wantEvery {
+				t.Errorf("expected every=%d, got %d", tt.wantEvery, schedule.Frequency.Every)
+			}
+			if schedule.Frequency.Unit != FrequencyUnitMonth {
+				t.Errorf("expected unit=month, got %s", schedule.Frequency.Unit)
+			}
+		})
+	}
+}
+
+func TestCompileDerivedIncome(t *testing.T) {
+	t.Run("sum formula", func(t *testing.T) {
+		cfg := &config.Config{
+			General:  config.General{BaseCurrency: "USD", StartMonth: "2024-01", HorizonMonths: 12},
+			Accounts: map[string]config.Account{"checking": {Label: "Checking", Type: "checking"}},
+			Income: map[string]config.Income{
+				"salary": {Label: "Salary", Kind: "base", Amount: 5000, Account: "checking"},
+				"bonus":  {Label: "Bonus", Kind: "base", Amount: 1000, Account: "checking"},
+				"total": {
+					Label: "Total", Kind: "derived", Account: "checking",
+					Formula: &config.Formula{Type: "sum", Inputs: []string{"salary", "bonus"}},
+				},
+			},
+		}
+		c := NewCompiler()
+		cashflows, err := c.compileIncome(cfg)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		var derivedAmount float64
+		for _, cf := range cashflows {
+			if cf.ID == "income.total" {
+				derivedAmount = cf.Amount
+			}
+		}
+		if derivedAmount != 6000 {
+			t.Errorf("expected sum=6000, got %v", derivedAmount)
+		}
+	})
+
+	t.Run("percent_of formula", func(t *testing.T) {
+		cfg := &config.Config{
+			General:  config.General{BaseCurrency: "USD", StartMonth: "2024-01", HorizonMonths: 12},
+			Accounts: map[string]config.Account{"checking": {Label: "Checking", Type: "checking"}},
+			Income: map[string]config.Income{
+				"salary": {Label: "Salary", Kind: "base", Amount: 5000, Account: "checking"},
+				"fgts": {
+					Label: "FGTS", Kind: "derived", Account: "checking",
+					Formula: &config.Formula{Type: "percent_of", Inputs: []string{"salary"}, Rate: 8},
+				},
+			},
+		}
+		c := NewCompiler()
+		cashflows, err := c.compileIncome(cfg)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		var derivedAmount float64
+		for _, cf := range cashflows {
+			if cf.ID == "income.fgts" {
+				derivedAmount = cf.Amount
+			}
+		}
+		if derivedAmount != 400 {
+			t.Errorf("expected 8%% of 5000=400, got %v", derivedAmount)
+		}
+	})
+}
+
+func TestCompilePurchaseWithPayment(t *testing.T) {
+	baseCfg := func(items map[string]config.PurchaseNode) *config.Config {
+		return &config.Config{
+			General:  config.General{BaseCurrency: "USD", StartMonth: "2024-01", HorizonMonths: 12},
+			Accounts: map[string]config.Account{"checking": {Label: "Checking", Type: "checking"}},
+			Income:   map[string]config.Income{"salary": {Label: "Salary", Kind: "base", Amount: 5000, Account: "checking"}},
+			Expenses: map[string]config.ExpenseNode{"rent": {Cost: 1000}},
+			Purchases: config.PurchasesSection{
+				Defaults: config.PurchaseDefaults{
+					Frequency:     config.Schedule{Kind: "once"},
+					Priority:      config.Priority{Mode: "absolute", Level: 0},
+					PriorityOrder: "asc",
+				},
+				Items: items,
+			},
+		}
+	}
+
+	t.Run("cash payment becomes cashflow not purchase", func(t *testing.T) {
+		cfg := baseCfg(map[string]config.PurchaseNode{
+			"laptop": {Cost: 3000, Payment: &config.Payment{Method: "cash"}},
+		})
+		model, err := NewCompiler().Compile(cfg)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(model.Purchases) != 0 {
+			t.Errorf("expected 0 purchases, got %d", len(model.Purchases))
+		}
+		found := false
+		for _, cf := range model.Cashflows {
+			if cf.ID == "purchases.laptop.payment" {
+				found = true
+				if cf.Amount != 3000 {
+					t.Errorf("expected 3000, got %v", cf.Amount)
+				}
+			}
+		}
+		if !found {
+			t.Error("expected cashflow for laptop payment")
+		}
+	})
+
+	t.Run("down payment creates separate cashflow", func(t *testing.T) {
+		cfg := baseCfg(map[string]config.PurchaseNode{
+			"laptop": {Cost: 3000, Payment: &config.Payment{Method: "installments", Count: 10, DownPayment: 500}},
+		})
+		model, err := NewCompiler().Compile(cfg)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		var downFound, installFound bool
+		for _, cf := range model.Cashflows {
+			if cf.ID == "purchases.laptop.down_payment" {
+				downFound = true
+				if cf.Amount != 500 {
+					t.Errorf("expected 500, got %v", cf.Amount)
+				}
+			}
+			if cf.ID == "purchases.laptop.installments" {
+				installFound = true
+				if cf.Amount != 250 {
+					t.Errorf("expected 250, got %v", cf.Amount)
+				}
+			}
+		}
+		if !downFound {
+			t.Error("missing down payment cashflow")
+		}
+		if !installFound {
+			t.Error("missing installments cashflow")
+		}
+	})
+
+	t.Run("SAC generates N individual cashflows", func(t *testing.T) {
+		cfg := baseCfg(map[string]config.PurchaseNode{
+			"car": {Cost: 12000, Payment: &config.Payment{Method: "financing_sac", Count: 12, Rate: 0.12}},
+		})
+		model, err := NewCompiler().Compile(cfg)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		sacCount := 0
+		for _, cf := range model.Cashflows {
+			if len(cf.CategoryPath) > 0 && cf.CategoryPath[len(cf.CategoryPath)-1] == "sac" {
+				sacCount++
+			}
+		}
+		if sacCount != 12 {
+			t.Errorf("expected 12 SAC cashflows, got %d", sacCount)
+		}
+	})
+}
+
+func TestExpandPurchasePayment(t *testing.T) {
+	cfg := baseTestConfig()
+	c := NewCompiler()
+	meta := map[string]interface{}{"key": "value"}
+
+	tests := []struct {
+		name          string
+		payment       *config.Payment
+		cost          float64
+		expectedCount int
+		checkFn       func(t *testing.T, cashflows []*Cashflow)
+	}{
+		{
+			name: "Cash payment",
+			payment: &config.Payment{
+				Method: "cash",
+			},
+			cost:          1000,
+			expectedCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				cf := cashflows[0]
+				if cf.Amount != 1000 {
+					t.Errorf("expected 1000, got %f", cf.Amount)
+				}
+				if cf.Kind != CashflowKindExpense {
+					t.Errorf("expected expense, got %s", cf.Kind)
+				}
+			},
+		},
+		{
+			name: "Cash with down payment",
+			payment: &config.Payment{
+				Method:      "cash",
+				DownPayment: 200,
+			},
+			cost:          1000,
+			expectedCount: 2,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				// Down payment first usually
+				if cashflows[0].Amount != 200 {
+					t.Errorf("expected down payment 200, got %f", cashflows[0].Amount)
+				}
+				if cashflows[1].Amount != 800 {
+					t.Errorf("expected remaining payment 800, got %f", cashflows[1].Amount)
+				}
+			},
+		},
+		{
+			name: "Installments",
+			payment: &config.Payment{
+				Method: "installments",
+				Count:  10,
+			},
+			cost:          1000,
+			expectedCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				cf := cashflows[0]
+				if cf.Amount != 100 {
+					t.Errorf("expected 100, got %f", cf.Amount)
+				}
+				if cf.Schedule.Count != 10 {
+					t.Errorf("expected count 10, got %d", cf.Schedule.Count)
+				}
+				if cf.Schedule.Kind != ScheduleKindParcelado {
+					t.Errorf("expected parcelado, got %s", cf.Schedule.Kind)
+				}
+			},
+		},
+		{
+			name: "Financing Price",
+			payment: &config.Payment{
+				Method: "financing_price",
+				Count:  12,
+				Rate:   0.12,
+			},
+			cost:          1000,
+			expectedCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				cf := cashflows[0]
+				// 1000 * (0.01 * (1.01)^12) / ((1.01)^12 - 1) approx 88.85
+				if cf.Amount != 88.85 {
+					t.Errorf("expected 88.85, got %f", cf.Amount)
+				}
+			},
+		},
+		{
+			name: "Financing SAC",
+			payment: &config.Payment{
+				Method: "financing_sac",
+				Count:  12,
+				Rate:   0.12,
+			},
+			cost:          1200,
+			expectedCount: 12,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				// Principal = 1200, Amortization = 100/mo
+				// First pmt: 100 + 1200 * 0.01 = 112
+				// Last pmt: 100 + 100 * 0.01 = 101
+				if cashflows[0].Amount != 112 {
+					t.Errorf("expected first payment 112, got %f", cashflows[0].Amount)
+				}
+				if cashflows[11].Amount != 101 {
+					t.Errorf("expected last payment 101, got %f", cashflows[11].Amount)
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cashflows, err := c.expandPurchasePayment(cfg, "p1", "Purchase 1", tt.cost, "checking", tt.payment, meta)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(cashflows) != tt.expectedCount {
+				t.Errorf("expected %d cashflows, got %d", tt.expectedCount, len(cashflows))
+			}
+			if tt.checkFn != nil {
+				tt.checkFn(t, cashflows)
 			}
 		})
 	}

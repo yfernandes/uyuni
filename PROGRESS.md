@@ -178,8 +178,14 @@ Moved from "projection only" to "projection vs reality".
 
 ---
 
-### ✅ Phase 3: Plugin System (Completed Mar 2026)
+### ✅ Phase 3: Supporting Features (Completed Mar 2026)
 
+#### i18n (`internal/i18n/`)
+- YAML-based message catalogs with `T()` translator and fallback
+- Locale-specific number/date/currency formatting (golang.org/x/text)
+- Locale catalogs: `en-US`, `pt-BR`, `es-ES`
+
+#### Plugin System
 Full implementation of the JSON-RPC plugin protocol over stdin/stdout.
 
 #### Plugin Client (`internal/plugins/client.go`)
@@ -205,3 +211,26 @@ Full implementation of the JSON-RPC plugin protocol over stdin/stdout.
 - Client subprocess tests (bash-based mock plugins)
 - FX provider tests (static fallback + plugin delegation)
 - Registry registration and lookup tests
+
+---
+
+### ✅ Phase 4: Engine Enhancements (Completed Mar 2026)
+
+Config/domain layer additions — zero engine changes. All features compile to existing engine primitives.
+
+#### Schedule Patterns
+- Named shorthands in `Schedule.Pattern`: `bimonthly` → every 2 months, `quarterly` → every 3, `semiannually` → every 6
+- Validation: rejects unknown patterns, rejects `pattern` + `frequency` together, requires `start_month`
+- Compilation: `resolvePattern()` converts to `Frequency` before existing schedule logic
+
+#### Derived Income
+- `kind: "derived"` income with `formula.type: "sum"` or `"percent_of"` resolved at compile time
+- Two-pass `compileIncome()`: base income first → collect amounts, then derived → `evaluateFormula()`
+- Validation: formula required, inputs must reference base (not derived) income, `percent_of` needs 1 input + rate 0–100
+
+#### Advanced Payment Methods
+- Purchases with `payment` field expand to `Cashflow` entries at compile time instead of joining the priority scheduling queue
+- Methods: `cash` (one-time), `installments` (equal, 0% interest → parcelado), `financing_price` (PMT formula → parcelado), `financing_sac` (constant amortization → N individual once cashflows)
+- Optional `down_payment` creates a separate `once` cashflow; principal reduced accordingly
+- Pure math functions in `internal/domain/payment.go`: `installmentAmount()`, `pricePayment()`, `sacPayments()`
+- `flattenPurchases()` now returns `([]*Purchase, []*Cashflow, error)`
