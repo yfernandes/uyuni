@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yfernandes/yamlang/cmd/yamlang-tui/components"
+	"github.com/yfernandes/yamlang/cmd/yamlang-tui/screens"
 	"github.com/yfernandes/yamlang/internal/config"
 	"github.com/yfernandes/yamlang/pkg/yamlang"
-	"github.com/yfernandes/yamlang/cmd/yamlang-tui/screens"
-	"github.com/yfernandes/yamlang/cmd/yamlang-tui/components"
 )
 
 func TestModel_View_Initial(t *testing.T) {

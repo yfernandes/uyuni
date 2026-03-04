@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/yfernandes/yamlang/cmd/yamlang-tui/components"
+	"github.com/yfernandes/yamlang/cmd/yamlang-tui/formatting"
 	"github.com/yfernandes/yamlang/internal/config"
 )
 
@@ -123,7 +124,7 @@ func formatExpenseLabel(id string, node *config.ExpenseNode) string {
 	if node.Cost > 0 {
 		costStr := fmt.Sprintf(" [%.2f ", node.Cost)
 		if node.Currency != "" {
-			costStr += getCurrencySymbol(node.Currency)
+			costStr += formatting.GetSymbol(node.Currency)
 		}
 		costStr += "]"
 		sb.WriteString(costStr)
@@ -134,7 +135,7 @@ func formatExpenseLabel(id string, node *config.ExpenseNode) string {
 		subtotal := calculateExpenseSubtotal(node)
 		subtotalStr := fmt.Sprintf(" (⊕ %.2f ", subtotal)
 		if node.Currency != "" {
-			subtotalStr += getCurrencySymbol(node.Currency)
+			subtotalStr += formatting.GetSymbol(node.Currency)
 		}
 		subtotalStr += ")"
 

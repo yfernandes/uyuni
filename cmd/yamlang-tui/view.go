@@ -164,7 +164,8 @@ func (m Model) View() string {
 // renderHeader renders the top header bar
 func (m Model) renderHeader() string {
 	totalBalance := m.projection.GetTotalBalance()
-	title := fmt.Sprintf("YAMLANG TUI | Total Balance: %s", formatting.FormatCurrency(totalBalance))
+	currency := m.config.General.BaseCurrency
+	title := fmt.Sprintf("YAMLANG TUI | Total Balance: %s", formatting.FormatCurrency(totalBalance, currency))
 	return headerBarStyle.Width(m.windowWidth).Render(title)
 }
 
