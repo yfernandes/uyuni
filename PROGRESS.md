@@ -135,3 +135,73 @@ The core engine is fully implemented, tested, and functional.
     - [x] Summary view
     - [x] Account balances
     - [x] Variance report
+
+---
+
+### ✅ Phase 1.5: Missing Features (Completed)
+
+Core logic support for features parsed in config but previously ignored by the engine.
+
+#### 1. Quantity Multipliers
+- `flattenExpenses()` and `flattenPurchases()` multiply `cost × quantity`
+- Validation: quantity must be > 0
+- Tests for expense/purchase/nested quantity
+
+#### 2. Purchase Defaults
+- `purchases.defaults` applied to items missing priority/schedule/frequency
+- `priority_order` (asc/desc) stored in domain model and used by engine
+- Tests for priority inheritance and sorting direction
+
+#### 3. Debt Interest Calculation
+- Principal and interest settings parsed in domain
+- Engine tracks remaining principal, calculates monthly simple interest
+- Payments split: interest first, then principal; stops at payoff
+- Tests for interest calculation, principal reduction, payoff completion
+
+---
+
+### ✅ Phase 2: Transactions & Reconciliation (Partial - Core Done)
+
+Moved from "projection only" to "projection vs reality".
+
+#### Completed
+- Transaction loader & validation (`internal/transactions/`)
+- Domain model for transactions
+- CLI `tx summary` command
+- CLI `compare` command (projection vs actuals)
+- CLI `tx import` - CSV import
+
+#### Phase 2 Advanced (Completed)
+- CLI `tx add` - interactive transaction wizard (prompts for fields, auto-generates ID, appends to file)
+- CLI `variance` - budget vs actual variance report by category per month
+- CLI `safe-to-spend` - remaining spending allowance based on projection vs actuals
+
+---
+
+### ✅ Phase 3: Plugin System (Completed Mar 2026)
+
+Full implementation of the JSON-RPC plugin protocol over stdin/stdout.
+
+#### Plugin Client (`internal/plugins/client.go`)
+- Subprocess management with stdin/stdout pipes
+- Mutex-protected RPC calls with auto-incrementing request IDs
+- Graceful shutdown with 5-second timeout before force kill
+
+#### Plugin Registry (`internal/plugins/registry.go`)
+- Registration with duplicate ID detection
+- Capability-based plugin lookup
+- Batch start with rollback on failure, batch stop with error collection
+
+#### FX Provider (`internal/plugins/fx.go`)
+- Plugin-first rate retrieval with static rate fallback
+- JSON re-marshal for typed response parsing
+
+#### Example Plugin (`examples/plugins/fx-static/`)
+- Standalone Go binary implementing the protocol
+- Hardcoded BRL/USD/EUR rates for testing
+
+#### Testing
+- Protocol marshal/unmarshal round-trip tests
+- Client subprocess tests (bash-based mock plugins)
+- FX provider tests (static fallback + plugin delegation)
+- Registry registration and lookup tests
