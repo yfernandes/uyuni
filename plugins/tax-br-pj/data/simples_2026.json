@@ -1,0 +1,51 @@
+{
+  "validFrom": "2026-01-01",
+  "source": "Resolução CGSN 140/2018 atualizada; valores corrigidos para 2026 conforme LC 123/2006",
+  "notes": "Teto Simples Nacional: R$ 4.800.000/ano. Faixas de receita bruta acumulada dos últimos 12 meses.",
+  "ceiling": 4800000.0,
+  "fatorR_threshold": 0.28,
+  "anexo_III": {
+    "name": "Anexo III - Serviços (fatorR >= 28%)",
+    "brackets": [
+      { "from": 0,       "to": 180000,   "rate": 0.06,   "deduction": 0,        "notes": "1ª faixa" },
+      { "from": 180000,  "to": 360000,   "rate": 0.112,  "deduction": 9360,     "notes": "2ª faixa" },
+      { "from": 360000,  "to": 720000,   "rate": 0.135,  "deduction": 17640,    "notes": "3ª faixa" },
+      { "from": 720000,  "to": 1800000,  "rate": 0.16,   "deduction": 35640,    "notes": "4ª faixa" },
+      { "from": 1800000, "to": 3600000,  "rate": 0.21,   "deduction": 125640,   "notes": "5ª faixa" },
+      { "from": 3600000, "to": 4800000,  "rate": 0.33,   "deduction": 648000,   "notes": "6ª faixa" }
+    ]
+  },
+  "anexo_V": {
+    "name": "Anexo V - Serviços (fatorR < 28%)",
+    "brackets": [
+      { "from": 0,       "to": 180000,   "rate": 0.155,  "deduction": 0,        "notes": "1ª faixa" },
+      { "from": 180000,  "to": 360000,   "rate": 0.18,   "deduction": 4500,     "notes": "2ª faixa" },
+      { "from": 360000,  "to": 720000,   "rate": 0.195,  "deduction": 9900,     "notes": "3ª faixa" },
+      { "from": 720000,  "to": 1800000,  "rate": 0.205,  "deduction": 17100,    "notes": "4ª faixa" },
+      { "from": 1800000, "to": 3600000,  "rate": 0.23,   "deduction": 62100,    "notes": "5ª faixa" },
+      { "from": 3600000, "to": 4800000,  "rate": 0.305,  "deduction": 540000,   "notes": "6ª faixa" }
+    ]
+  },
+  "inss": {
+    "validFrom": "2026-01-01",
+    "source": "Portaria MPS (valores estimados para 2026 com base em correção histórica)",
+    "notes": "Alíquota de 11% para contribuinte individual / sócio-administrador. Teto do salário de contribuição.",
+    "rate": 0.11,
+    "ceiling": 8157.41
+  },
+  "irpf": {
+    "validFrom": "2026-01-01",
+    "source": "Lei 13.149/2015; proposta de atualização 2026 (aguardando publicação definitiva). Usar com cautela.",
+    "notes": "Tabela progressiva mensal. Dedução padrão simplificada: 20% limitado a R$16.754,34/ano (R$1.396,20/mês). Dedução por dependente: R$189,59/mês.",
+    "simplified_deduction_rate": 0.20,
+    "simplified_deduction_cap_monthly": 1396.20,
+    "dependent_deduction_monthly": 189.59,
+    "brackets": [
+      { "from": 0,       "to": 2824.00,  "rate": 0.0,  "deduction": 0,       "notes": "Isento" },
+      { "from": 2824.00, "to": 3751.05,  "rate": 0.075,"deduction": 211.80,  "notes": "7.5%" },
+      { "from": 3751.05, "to": 4664.68,  "rate": 0.15, "deduction": 493.06,  "notes": "15%" },
+      { "from": 4664.68, "to": 6101.06,  "rate": 0.225,"deduction": 843.12,  "notes": "22.5%" },
+      { "from": 6101.06, "to": 999999,   "rate": 0.275,"deduction": 1148.65, "notes": "27.5%" }
+    ]
+  }
+}
