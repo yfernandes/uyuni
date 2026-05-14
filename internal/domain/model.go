@@ -62,6 +62,9 @@ type Cashflow struct {
 	CategoryPath []string
 	Schedule     RecurrenceSchedule
 	Metadata     map[string]interface{}
+	// Multi-currency fields
+	Currency       string  // original currency code; empty means base currency
+	OriginalAmount float64 // amount in original currency before FX conversion
 	// Debt specific fields
 	Principal      float64
 	InterestRate   float64

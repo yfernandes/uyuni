@@ -58,6 +58,9 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 		}
 	}
 
+	// Initialize FX rate cache for this run
+	fxRateCache := make(map[string]map[string]float64) // month -> currency -> rate
+
 	// 2. Simulate month by month
 	months := make([]*MonthResult, 0, horizonMonths)
 	totalIncome := 0.0
@@ -81,27 +84,39 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 			}
 
 			if occurs {
+				// Convert currency if needed
+				amount := cf.Amount
+				if cf.Currency != "" && cf.Currency != model.Config.BaseCurrency {
+					converted, err := e.convertToBase(ctx, cf.Currency, cf.OriginalAmount, model, monthResult.Month, fxRateCache)
+					if err != nil {
+						return nil, fmt.Errorf("month %d: FX conversion for cashflow %s: %w", monthIdx, cf.ID, err)
+					}
+					amount = converted
+				}
+
 				// Record cashflow detail
 				detail := &CashflowDetail{
-					ID:       cf.ID,
-					Label:    cf.Label,
-					Kind:     cf.Kind,
-					Amount:   cf.Amount,
-					Account:  cf.Account,
-					Category: cf.CategoryPath,
+					ID:             cf.ID,
+					Label:          cf.Label,
+					Kind:           cf.Kind,
+					Amount:         amount,
+					Account:        cf.Account,
+					Category:       cf.CategoryPath,
+					Currency:       cf.Currency,
+					OriginalAmount: cf.OriginalAmount,
 				}
 				monthResult.Cashflows = append(monthResult.Cashflows, detail)
 
 				// Update account balance based on cashflow kind
 				switch cf.Kind {
 				case domain.CashflowKindIncome:
-					balances[cf.Account] += cf.Amount
-					monthResult.Income += cf.Amount
-					totalIncome += cf.Amount
+					balances[cf.Account] += amount
+					monthResult.Income += amount
+					totalIncome += amount
 				case domain.CashflowKindExpense:
-					balances[cf.Account] -= cf.Amount // Expenses reduce balance
-					monthResult.Expenses += cf.Amount
-					totalExpenses += cf.Amount
+					balances[cf.Account] -= amount // Expenses reduce balance
+					monthResult.Expenses += amount
+					totalExpenses += amount
 				case domain.CashflowKindDebt:
 					// Check if debt is already paid off
 					principal := debtPrincipals[cf.ID]
@@ -123,7 +138,7 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 					totalDue := principal + interest
 					
 					// Determine actual payment
-					payment := cf.Amount
+					payment := amount
 					if payment > totalDue {
 						payment = totalDue
 					}
@@ -249,12 +264,14 @@ type MonthResult struct {
 
 // CashflowDetail represents a single cashflow occurrence
 type CashflowDetail struct {
-	ID       string
-	Label    string
-	Kind     domain.CashflowKind
-	Amount   float64
-	Account  string
-	Category []string
+	ID             string
+	Label          string
+	Kind           domain.CashflowKind
+	Amount         float64 // in base currency
+	Account        string
+	Category       []string
+	Currency       string  // original currency code; empty means base currency
+	OriginalAmount float64 // amount in original currency
 }
 
 // ScheduledPurchase represents when a purchase can be made
@@ -276,6 +293,54 @@ type ProjectionSummary struct {
 	FinalBalances         map[string]float64
 	PurchasesAffordable   int
 	PurchasesUnaffordable int
+}
+
+// convertToBase converts a foreign-currency amount to base currency
+// Resolution order:
+// 1. If FXProvider is available, use live rates from plugin
+// 2. Else if static rates configured in model, use those
+// 3. Else return error
+func (e *Engine) convertToBase(ctx context.Context, currency string, amount float64, model *domain.Model, atMonth string, cache map[string]map[string]float64) (float64, error) {
+	// Check if rate is already cached
+	if monthCache, ok := cache[atMonth]; ok {
+		if rate, ok := monthCache[currency]; ok {
+			return amount * rate, nil
+		}
+	}
+
+	var rate float64
+	var found bool
+
+	// Try FX provider first
+	if e.deps.FXProvider != nil {
+		rates, err := e.deps.FXProvider.GetRates(ctx, model.Config.BaseCurrency, []string{currency}, atMonth)
+		if err == nil && rates != nil {
+			if r, ok := rates[currency]; ok {
+				rate = r
+				found = true
+			}
+		}
+	}
+
+	// Fall back to static rates from config
+	if !found {
+		if r, ok := model.Config.FXRates[currency]; ok {
+			rate = r
+			found = true
+		}
+	}
+
+	if !found {
+		return 0, fmt.Errorf("no FX rate for %s (set fx: in config or configure an fx plugin)", currency)
+	}
+
+	// Cache the rate for this month
+	if _, ok := cache[atMonth]; !ok {
+		cache[atMonth] = make(map[string]float64)
+	}
+	cache[atMonth][currency] = rate
+
+	return amount * rate, nil
 }
 
 // evaluateCashflowForMonth determines if a cashflow occurs in a given month
@@ -481,6 +546,7 @@ func (e *Engine) schedulePurchases(purchases []*domain.Purchase, months []*Month
 
 	return scheduled
 }
+
 // Helper functions for date manipulation and formatting
 
 // formatMonth formats a time.Time as "YYYY-MM"
