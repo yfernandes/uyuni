@@ -17,6 +17,7 @@ import (
 	"github.com/yfernandes/uyuni/internal/engine"
 	"github.com/yfernandes/uyuni/internal/plugins"
 	"github.com/yfernandes/uyuni/internal/transactions"
+	"github.com/yfernandes/uyuni/pkg/uyuni"
 )
 
 // Version information (set via ldflags during build)
@@ -459,42 +460,22 @@ func cmdCompare(args []string) {
 		os.Exit(1)
 	}
 
-	// 3. Aggregate Transactions by Month
-	actuals := make(map[string]*monthlyAgg)
-	
-	for _, tx := range txs {
-		month := tx.ParsedDate.Format("2006-01")
-		if _, ok := actuals[month]; !ok {
-			actuals[month] = &monthlyAgg{}
-		}
-
-		if tx.IsIncome() {
-			actuals[month].Income += tx.Amount
-		} else {
-			actuals[month].Expenses += tx.Amount
-		}
-	}
+	// 3. Call library function
+	comparisons := uyuni.CompareMonths(result, txs)
 
 	// 4. Print Comparison
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "Month\tProj Inc\tAct Inc\tDiff\tProj Exp\tAct Exp\tDiff")
 
-	for _, m := range result.Months {
-		act := actuals[m.Month]
-		if act == nil {
-			act = &monthlyAgg{}
-		}
-
-		incDiff := act.Income - m.Income
-		expDiff := act.Expenses - m.Expenses
-
+	for _, comp := range comparisons {
 		fmt.Fprintf(w, "%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\n",
-			m.Month,
-			m.Income, act.Income, incDiff,
-			m.Expenses, act.Expenses, expDiff)
+			comp.Month,
+			comp.ProjectedIncome, comp.ActualIncome, comp.IncomeDifference,
+			comp.ProjectedExpenses, comp.ActualExpenses, comp.ExpenseDifference)
 	}
 	w.Flush()
 }
+
 
 func cmdVariance(args []string) {
 	if len(args) < 2 {
@@ -535,28 +516,7 @@ func cmdVariance(args []string) {
 		os.Exit(1)
 	}
 
-	// 2. Build projected category totals per month
-	type catMonth struct {
-		month    string
-		category string
-	}
-	projected := make(map[catMonth]float64)
-	for _, m := range result.Months {
-		if filterMonth != "" && m.Month != filterMonth {
-			continue
-		}
-		for _, cf := range m.Cashflows {
-			if cf.Kind == domain.CashflowKindExpense {
-				cat := strings.Join(cf.Category, ".")
-				if cat == "" {
-					cat = cf.ID
-				}
-				projected[catMonth{m.Month, cat}] += math.Abs(cf.Amount)
-			}
-		}
-	}
-
-	// 3. Build actual category totals per month from transactions
+	// 2. Load Transactions
 	loader := transactions.NewLoader()
 	txs, err := loader.Load(txPath)
 	if err != nil {
@@ -564,61 +524,19 @@ func cmdVariance(args []string) {
 		os.Exit(1)
 	}
 
-	actual := make(map[catMonth]float64)
-	for _, tx := range txs {
-		month := tx.ParsedDate.Format("2006-01")
-		if filterMonth != "" && month != filterMonth {
-			continue
-		}
-		if tx.IsIncome() {
-			continue
-		}
-		cat := tx.To
-		if tx.LinkedTo != nil && tx.LinkedTo.Path != "" {
-			cat = tx.LinkedTo.Path
-		}
-		actual[catMonth{month, cat}] += tx.Amount
-	}
+	// 3. Call library function
+	variances := uyuni.Variance(result, txs, filterMonth)
 
-	// 4. Collect all month+category combos
-	allKeys := make(map[catMonth]bool)
-	for k := range projected {
-		allKeys[k] = true
-	}
-	for k := range actual {
-		allKeys[k] = true
-	}
-
-	// Sort by month then category
-	var sorted []catMonth
-	for k := range allKeys {
-		sorted = append(sorted, k)
-	}
-	sort.Slice(sorted, func(i, j int) bool {
-		if sorted[i].month != sorted[j].month {
-			return sorted[i].month < sorted[j].month
-		}
-		return sorted[i].category < sorted[j].category
-	})
-
-	// 5. Print variance report
+	// 4. Print variance report
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "Month\tCategory\tBudget\tActual\tVariance\tStatus")
-	for _, k := range sorted {
-		budget := projected[k]
-		act := actual[k]
-		variance := act - budget
-		status := "✓ On track"
-		if variance > 0 {
-			status = "▲ Over"
-		} else if variance < -0.01 {
-			status = "▼ Under"
-		}
+	for _, v := range variances {
 		fmt.Fprintf(w, "%s\t%s\t%.2f\t%.2f\t%+.2f\t%s\n",
-			k.month, k.category, budget, act, variance, status)
+			v.Month, v.Category, v.Budget, v.Actual, v.Variance, v.Status)
 	}
 	w.Flush()
 }
+
 
 func cmdSafeToSpend(args []string) {
 	if len(args) < 2 {
@@ -659,20 +577,7 @@ func cmdSafeToSpend(args []string) {
 		os.Exit(1)
 	}
 
-	// 2. Find projected month
-	var projMonth *engine.MonthResult
-	for _, m := range result.Months {
-		if m.Month == targetMonth {
-			projMonth = m
-			break
-		}
-	}
-	if projMonth == nil {
-		fmt.Fprintf(os.Stderr, "Error: month '%s' not found in projection\n", targetMonth)
-		os.Exit(1)
-	}
-
-	// 3. Sum actual spending for target month
+	// 2. Load Transactions
 	loader := transactions.NewLoader()
 	txs, err := loader.Load(txPath)
 	if err != nil {
@@ -680,51 +585,31 @@ func cmdSafeToSpend(args []string) {
 		os.Exit(1)
 	}
 
-	var actualIncome, actualExpenses float64
-	for _, tx := range txs {
-		month := tx.ParsedDate.Format("2006-01")
-		if month != targetMonth {
-			continue
-		}
-		if tx.IsIncome() {
-			actualIncome += tx.Amount
-		} else {
-			actualExpenses += tx.Amount
-		}
+	// 3. Call library function
+	report, err := uyuni.SafeToSpend(result, txs, targetMonth)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
 	}
 
-	// 4. Calculate safe-to-spend
-	// Projected budget for remaining expenses = projected total - already spent
-	projectedBudget := projMonth.Expenses
-	remainingBudget := math.Abs(projectedBudget) - actualExpenses
-
-	// Also factor in actual vs projected income
-	incomeAdjustment := actualIncome - projMonth.Income
-
-	safeToSpend := remainingBudget + incomeAdjustment
-
-	// 5. Print report
+	// 4. Print report
 	fmt.Printf("Safe to Spend Report — %s\n", targetMonth)
 	fmt.Println(strings.Repeat("─", 40))
-	fmt.Printf("  Projected Income:    %10.2f\n", projMonth.Income)
-	fmt.Printf("  Actual Income:       %10.2f\n", actualIncome)
-	fmt.Printf("  Income Adjustment:   %+10.2f\n", incomeAdjustment)
+	fmt.Printf("  Projected Income:    %10.2f\n", report.ProjectedIncome)
+	fmt.Printf("  Actual Income:       %10.2f\n", report.ActualIncome)
+	fmt.Printf("  Income Adjustment:   %+10.2f\n", report.IncomeAdjustment)
 	fmt.Println()
-	fmt.Printf("  Projected Expenses:  %10.2f\n", math.Abs(projectedBudget))
-	fmt.Printf("  Already Spent:       %10.2f\n", actualExpenses)
-	fmt.Printf("  Remaining Budget:    %10.2f\n", remainingBudget)
+	fmt.Printf("  Projected Expenses:  %10.2f\n", report.ProjectedExpenses)
+	fmt.Printf("  Already Spent:       %10.2f\n", report.AlreadySpent)
+	fmt.Printf("  Remaining Budget:    %10.2f\n", report.RemainingBudget)
 	fmt.Println(strings.Repeat("─", 40))
-	if safeToSpend > 0 {
-		fmt.Printf("  ✓ Safe to Spend:     %10.2f\n", safeToSpend)
+	if report.SafeToSpend > 0 {
+		fmt.Printf("  ✓ Safe to Spend:     %10.2f\n", report.SafeToSpend)
 	} else {
-		fmt.Printf("  ✗ Over Budget by:    %10.2f\n", math.Abs(safeToSpend))
+		fmt.Printf("  ✗ Over Budget by:    %10.2f\n", math.Abs(report.SafeToSpend))
 	}
 }
 
-type monthlyAgg struct {
-	Income   float64
-	Expenses float64
-}
 
 func generateCSV(result *engine.ProjectionResult) string {
 	var sb strings.Builder
