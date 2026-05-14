@@ -1,6 +1,8 @@
-# Uyuni - Yago's Auxiliary Money Language
+# Uyuni
 
 > "When can I buy cool shit?" - The Financial Planner
+
+Named after the Salar de Uyuni — the world's largest salt flat, and a fitting metaphor for something vast, flat, and worth its weight.
 
 A personal finance projection engine that helps you plan your financial future through a declarative YAML configuration.
 
@@ -40,11 +42,15 @@ uyuni/
 │   ├── plugins/          # Plugin protocol and registry
 │   └── i18n/             # Internationalization
 ├── pkg/                   # Public API
-│   └── uyuni/          # Importable library
+│   └── uyuni/             # Importable library
+├── plugins/               # First-party reference plugins
+│   ├── fx-awesomeapi/     # Live FX rates via AwesomeAPI
+│   ├── fx-static/         # Static FX rates (no network)
+│   └── tax-br-pj/         # Brazilian PJ/Simples Nacional tax
 ├── examples/              # Example configurations
 │   └── configs/
-├── locales/              # Translation files
-└── docs/                 # Documentation
+├── locales/               # Translation files
+└── docs/                  # Documentation
 ```
 
 ## Quick Start
@@ -82,7 +88,6 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 ## Spec
 
 The YAML configuration spec is documented in:
-- [src/spec.yaml](src/spec.yaml) - Full annotated specification
 - [examples/configs/minimal.yaml](examples/configs/minimal.yaml) - Minimal example
 - [examples/configs/comprehensive.yaml](examples/configs/comprehensive.yaml) - Comprehensive example
 

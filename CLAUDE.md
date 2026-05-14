@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Uyuni** (Yago's Auxiliary Money Language) is a deterministic, plugin-based financial projection engine written in Go. It takes a human-readable YAML configuration describing income, expenses, debts, and purchases, and projects your financial future month by month.
+**Uyuni** is a deterministic, plugin-based financial projection engine written in Go. It takes a human-readable YAML configuration describing income, expenses, debts, and purchases, and projects your financial future month by month.
 
 The project follows a clean layered architecture with strong separation of concerns and zero I/O dependencies in the core engine.
 
