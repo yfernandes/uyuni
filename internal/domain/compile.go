@@ -152,15 +152,23 @@ func (c *Compiler) flattenExpenses(cfg *config.Config, expenses map[string]confi
 				return nil, err
 			}
 
+			amount := node.Cost * float64(effectiveQty)
+			currency := ""
+			if node.Currency != "" && node.Currency != cfg.General.BaseCurrency {
+				currency = node.Currency
+			}
+
 			cashflows = append(cashflows, &Cashflow{
-				ID:           strings.Join(currentPath, "."),
-				Label:        firstNonEmpty(node.Label, key),
-				Kind:         CashflowKindExpense,
-				Amount:       node.Cost * float64(effectiveQty),
-				Account:      account,
-				CategoryPath: append([]string(nil), currentPath...),
-				Schedule:     schedule,
-				Metadata:     node.Meta,
+				ID:             strings.Join(currentPath, "."),
+				Label:          firstNonEmpty(node.Label, key),
+				Kind:           CashflowKindExpense,
+				Amount:         amount,
+				Account:        account,
+				CategoryPath:   append([]string(nil), currentPath...),
+				Schedule:       schedule,
+				Metadata:       node.Meta,
+				Currency:       currency,
+				OriginalAmount: amount,
 			})
 		}
 	}
@@ -653,15 +661,23 @@ func (c *Compiler) compileIncome(cfg *config.Config) ([]*Cashflow, error) {
 		}
 
 		baseAmounts[id] = inc.Amount
+
+		currency := ""
+		if inc.Currency != "" && inc.Currency != cfg.General.BaseCurrency {
+			currency = inc.Currency
+		}
+
 		cashflows = append(cashflows, &Cashflow{
-			ID:           "income." + id,
-			Label:        firstNonEmpty(inc.Label, id),
-			Kind:         CashflowKindIncome,
-			Amount:       inc.Amount,
-			Account:      account,
-			CategoryPath: []string{"income", id},
-			Schedule:     schedule,
-			Metadata:     inc.Meta,
+			ID:             "income." + id,
+			Label:          firstNonEmpty(inc.Label, id),
+			Kind:           CashflowKindIncome,
+			Amount:         inc.Amount,
+			Account:        account,
+			CategoryPath:   []string{"income", id},
+			Schedule:       schedule,
+			Metadata:       inc.Meta,
+			Currency:       currency,
+			OriginalAmount: inc.Amount,
 		})
 	}
 
@@ -684,15 +700,22 @@ func (c *Compiler) compileIncome(cfg *config.Config) ([]*Cashflow, error) {
 			return nil, fmt.Errorf("income '%s': %w", id, err)
 		}
 
+		currency := ""
+		if inc.Currency != "" && inc.Currency != cfg.General.BaseCurrency {
+			currency = inc.Currency
+		}
+
 		cashflows = append(cashflows, &Cashflow{
-			ID:           "income." + id,
-			Label:        firstNonEmpty(inc.Label, id),
-			Kind:         CashflowKindIncome,
-			Amount:       amount,
-			Account:      account,
-			CategoryPath: []string{"income", id},
-			Schedule:     schedule,
-			Metadata:     inc.Meta,
+			ID:             "income." + id,
+			Label:          firstNonEmpty(inc.Label, id),
+			Kind:           CashflowKindIncome,
+			Amount:         amount,
+			Account:        account,
+			CategoryPath:   []string{"income", id},
+			Schedule:       schedule,
+			Metadata:       inc.Meta,
+			Currency:       currency,
+			OriginalAmount: amount,
 		})
 	}
 
