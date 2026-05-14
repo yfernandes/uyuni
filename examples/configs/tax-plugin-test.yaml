@@ -1,0 +1,60 @@
+version: "0.1"
+general:
+  user: Test
+  base_currency: BRL
+  start_month: 2026-01
+  horizon_months: 3
+  locale: pt-BR
+
+accounts:
+  checking:
+    label: Main Checking
+    type: checking
+    start_balance: 10000
+
+plugins:
+  - id: tax-br-pj
+    command: ./plugins/tax-br-pj/tax-br-pj-bin
+    capabilities:
+      - tax_calculation
+
+purchases:
+  defaults:
+    frequency:
+      kind: recurring
+      frequency:
+        unit: month
+        every: 1
+    priority:
+      mode: absolute
+      level: 1
+    priority_order: asc
+
+expenses:
+  misc:
+    label: Miscellaneous
+    cost: 100
+    schedule:
+      kind: recurring
+      frequency:
+        unit: month
+        every: 1
+
+income:
+  consulting:
+    label: Consulting Revenue
+    kind: base
+    account: checking
+    amount: 10000
+    schedule:
+      kind: recurring
+      frequency:
+        unit: month
+        every: 1
+    tax:
+      mode: plugin
+      plugin: tax-br-pj
+      params:
+        pro_labore_ratio: 0.28
+        dependents: 0
+        deduction_mode: simplified

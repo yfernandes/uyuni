@@ -15,6 +15,7 @@ import (
 	"github.com/yfernandes/yamlang/internal/config"
 	"github.com/yfernandes/yamlang/internal/domain"
 	"github.com/yfernandes/yamlang/internal/engine"
+	"github.com/yfernandes/yamlang/internal/plugins"
 	"github.com/yfernandes/yamlang/internal/transactions"
 )
 
@@ -157,13 +158,41 @@ func cmdRun(args []string) {
 		os.Exit(1)
 	}
 
-	// 3. Initialize Engine
+	ctx := context.Background()
+
+	// 3. Load plugins and build TaxProviders map
+	registry := plugins.NewRegistry()
+	for _, pc := range cfg.Plugins {
+		client := plugins.NewClient(plugins.PluginConfig{
+			ID:           pc.ID,
+			Command:      pc.Command,
+			Args:         pc.Args,
+			Capabilities: pc.Capabilities,
+		})
+		if err := registry.Register(client); err != nil {
+			fmt.Fprintf(os.Stderr, "Error registering plugin %s: %v\n", pc.ID, err)
+			os.Exit(1)
+		}
+	}
+	if err := registry.StartAll(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "Error starting plugins: %v\n", err)
+		os.Exit(1)
+	}
+	defer registry.StopAll(ctx)
+
+	taxProviders := make(map[string]engine.TaxProvider)
+	for _, client := range registry.GetByCapability("tax_calculation") {
+		taxProviders[client.ID()] = plugins.NewTaxPluginProvider(client)
+	}
+
+	// 4. Initialize Engine
 	eng := engine.NewEngine(engine.Dependencies{
-		FXProvider: &StaticFXProvider{},
+		FXProvider:   &StaticFXProvider{},
+		TaxProviders: taxProviders,
 	})
 
-	// 4. Run Simulation
-	result, err := eng.Run(context.Background(), model)
+	// 5. Run Simulation
+	result, err := eng.Run(ctx, model)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
 		os.Exit(1)

@@ -38,6 +38,9 @@ func NewClient(config PluginConfig) *Client {
 	}
 }
 
+// ID returns the plugin's configured ID.
+func (c *Client) ID() string { return c.config.ID }
+
 // Start spawns the plugin process
 func (c *Client) Start(ctx context.Context) error {
 	c.cmd = exec.CommandContext(ctx, c.config.Command, c.config.Args...)
