@@ -9,7 +9,7 @@ Marketability: Low as a standalone product
 
 - Open-source with a paid SaaS layer (web UI, bank sync, collaboration) — but then
   you're competing with funded startups
-- Embedding the engine as a library (pkg/yamlang/) in other fintech tools — more
+- Embedding the engine as a library (pkg/uyuni/) in other fintech tools — more
   realistic but requires distribution
 - Content/consulting around the "finances as code" concept — blog posts, YouTube, a book
 

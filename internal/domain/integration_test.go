@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/yfernandes/yamlang/internal/config"
+	"github.com/yfernandes/uyuni/internal/config"
 )
 
 func TestLoadAndCompileMinimal(t *testing.T) {

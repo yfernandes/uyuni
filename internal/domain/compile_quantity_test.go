@@ -3,7 +3,7 @@ package domain
 import (
 	"testing"
 
-	"github.com/yfernandes/yamlang/internal/config"
+	"github.com/yfernandes/uyuni/internal/config"
 )
 
 func TestFlattenExpensesWithQuantity(t *testing.T) {

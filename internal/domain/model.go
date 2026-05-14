@@ -69,6 +69,8 @@ type Cashflow struct {
 	Principal      float64
 	InterestRate   float64
 	InterestPeriod string // "year" or "month"
+	// Tax config (income only)
+	Tax *CompiledTaxConfig
 }
 
 // CashflowKind represents the type of cashflow
@@ -78,7 +80,30 @@ const (
 	CashflowKindIncome  CashflowKind = "income"
 	CashflowKindExpense CashflowKind = "expense"
 	CashflowKindDebt    CashflowKind = "debt"
+	CashflowKindTax     CashflowKind = "tax"
 )
+
+// TaxMode represents which tax calculation strategy is used
+type TaxMode string
+
+const (
+	TaxModeSimple TaxMode = "simple"
+	TaxModePlugin TaxMode = "plugin"
+)
+
+// CompiledTaxConfig is the domain representation of a tax block on an income cashflow
+type CompiledTaxConfig struct {
+	Mode       TaxMode
+	Deductions []CompiledTaxDeduction // always populated (simple percent shorthand normalised here)
+	PluginID   string
+	Params     map[string]interface{}
+}
+
+// CompiledTaxDeduction is a single named deduction in simple mode
+type CompiledTaxDeduction struct {
+	Label   string
+	Percent float64
+}
 
 // Purchase represents a flattened purchase item with resolved priority
 type Purchase struct {

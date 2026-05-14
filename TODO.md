@@ -1,4 +1,4 @@
-# YAMLANG Implementation TODO
+# Uyuni Implementation TODO
 
 This file tracks upcoming work. See `PROGRESS.md` for completed tasks.
 
@@ -29,7 +29,7 @@ This file tracks upcoming work. See `PROGRESS.md` for completed tasks.
 
 ## Phase 4: Polish & Advanced
 
-### TUI (`cmd/yamlang-tui/`)
+### TUI (`cmd/uyuni-tui/`)
 
 - [x] Bubble Tea implementation
 - [x] Monthly timeline view

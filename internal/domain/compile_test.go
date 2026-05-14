@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yfernandes/yamlang/internal/config"
+	"github.com/yfernandes/uyuni/internal/config"
 )
 
 func TestCompilerCompile(t *testing.T) {

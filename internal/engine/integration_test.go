@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/yfernandes/yamlang/internal/config"
-	"github.com/yfernandes/yamlang/internal/domain"
+	"github.com/yfernandes/uyuni/internal/config"
+	"github.com/yfernandes/uyuni/internal/domain"
 )
 
 func TestEndToEnd(t *testing.T) {

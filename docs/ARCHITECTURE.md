@@ -1,10 +1,10 @@
-# YAMLANG Architecture
+# Uyuni Architecture
 
-This document describes the internal architecture of YAMLANG.
+This document describes the internal architecture of Uyuni.
 
 ## Overview
 
-YAMLANG follows a clean, layered architecture with clear separation of concerns:
+Uyuni follows a clean, layered architecture with clear separation of concerns:
 
 ```
 ┌─────────────────────────────────────────┐
@@ -13,7 +13,7 @@ YAMLANG follows a clean, layered architecture with clear separation of concerns:
 └──────────────┬──────────────────────────┘
                │
 ┌──────────────▼──────────────────────────┐
-│         Public API (pkg/yamlang)        │
+│         Public API (pkg/uyuni)        │
 │    (Stable interface for external use)  │
 └──────────────┬──────────────────────────┘
                │
@@ -136,7 +136,7 @@ YAMLANG follows a clean, layered architecture with clear separation of concerns:
 - Currency formatting per locale
 - Date/number formatting
 
-### Public API (`pkg/yamlang`)
+### Public API (`pkg/uyuni`)
 
 **Purpose**: Stable, documented API for external use
 

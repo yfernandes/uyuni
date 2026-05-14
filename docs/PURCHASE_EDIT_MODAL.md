@@ -18,36 +18,36 @@ Added a modal dialog for editing purchase properties in the TUI when viewing the
 ## Implementation Details
 
 ### New Files
-- `cmd/yamlang-tui/components/modal.go` - Purchase modal component with:
+- `cmd/uyuni-tui/components/modal.go` - Purchase modal component with:
   - Multi-field text input support (label, cost, priority)
   - Field navigation (Tab/Shift+Tab, ↑/↓)
   - Validation for all fields
   - Centered modal rendering with border
 
-- `cmd/yamlang-tui/components/modal_test.go` - Comprehensive tests for:
+- `cmd/uyuni-tui/components/modal_test.go` - Comprehensive tests for:
   - Modal initialization
   - Field validation (empty, invalid, negative values)
   - Value extraction
 
 ### Modified Files
-- `cmd/yamlang-tui/model.go` - Added modal state:
+- `cmd/uyuni-tui/model.go` - Added modal state:
   - `purchaseModalOpen bool` - Modal visibility flag
   - `purchaseModal PurchaseModalModel` - Modal component instance
 
-- `cmd/yamlang-tui/messages.go` - Added purchase edit message type:
+- `cmd/uyuni-tui/messages.go` - Added purchase edit message type:
   - `PurchaseEditedMsg` - Message for purchase edits (future use)
 
-- `cmd/yamlang-tui/update.go` - Modal event handling:
+- `cmd/uyuni-tui/update.go` - Modal event handling:
   - Check for modal state before other handlers (priority)
   - Open modal on `e` key in purchases screen
   - `updatePurchaseModal()` - Handles modal interactions
   - Window size updates propagate to modal
 
-- `cmd/yamlang-tui/view.go` - Modal rendering:
+- `cmd/uyuni-tui/view.go` - Modal rendering:
   - `renderPurchaseModal()` - Renders modal overlay with dimmed background
   - Updated footer hints to show "e: edit" option
 
-- `cmd/yamlang-tui/screens/purchases.go` - Purchase selection:
+- `cmd/uyuni-tui/screens/purchases.go` - Purchase selection:
   - `GetSelectedPurchase()` - Returns currently selected purchase
 
 ## Validation Rules
@@ -73,7 +73,7 @@ Added a modal dialog for editing purchase properties in the TUI when viewing the
 ## Testing
 All component tests pass:
 ```bash
-go test ./cmd/yamlang-tui/components -v
+go test ./cmd/uyuni-tui/components -v
 ```
 
 Tests cover:

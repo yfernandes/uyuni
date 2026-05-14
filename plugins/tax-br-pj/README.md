@@ -1,6 +1,6 @@
 # tax-br-pj
 
-YAMLANG plugin implementing the `tax_calculation` capability for Brazilian PJ (Pessoa Jurídica) companies on **Simples Nacional** regime.
+Uyuni plugin implementing the `tax_calculation` capability for Brazilian PJ (Pessoa Jurídica) companies on **Simples Nacional** regime.
 
 ## What it computes
 
@@ -31,7 +31,7 @@ Given a monthly gross revenue and the trailing 12-month accumulated revenue, ret
 
 ## Wire format
 
-Follows the YAMLANG plugin protocol (JSON-RPC over stdin/stdout).
+Follows the Uyuni plugin protocol (JSON-RPC over stdin/stdout).
 
 Request:
 ```json

@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/yfernandes/yamlang/internal/config"
-	"github.com/yfernandes/yamlang/internal/domain"
-	"github.com/yfernandes/yamlang/internal/engine"
+	"github.com/yfernandes/uyuni/internal/config"
+	"github.com/yfernandes/uyuni/internal/domain"
+	"github.com/yfernandes/uyuni/internal/engine"
 )
 
 func TestEndToEndWithCSVOutput(t *testing.T) {

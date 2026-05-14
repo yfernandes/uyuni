@@ -1,14 +1,14 @@
-# YAMLANG Plugin Development Guide
+# Uyuni Plugin Development Guide
 
-This guide explains how to develop plugins for YAMLANG.
+This guide explains how to develop plugins for Uyuni.
 
 ## What is a Plugin?
 
-A plugin is a **separate program** that extends YAMLANG's capabilities by implementing one or more "capabilities" via a simple JSON protocol over stdin/stdout.
+A plugin is a **separate program** that extends Uyuni's capabilities by implementing one or more "capabilities" via a simple JSON protocol over stdin/stdout.
 
 ## Why Plugins?
 
-The core YAMLANG engine is **pure** - it has no side effects and doesn't do I/O. This makes it:
+The core Uyuni engine is **pure** - it has no side effects and doesn't do I/O. This makes it:
 
 - Deterministic
 - Fast

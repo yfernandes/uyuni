@@ -52,7 +52,23 @@ type Income struct {
 	Currency string                 `yaml:"currency,omitempty"`
 	Schedule *Schedule              `yaml:"schedule,omitempty"`
 	Formula  *Formula               `yaml:"formula,omitempty"` // for derived income
+	Tax      *TaxConfig             `yaml:"tax,omitempty"`
 	Meta     map[string]interface{} `yaml:"meta,omitempty"`
+}
+
+// TaxConfig describes how tax is calculated for an income source
+type TaxConfig struct {
+	Mode       string                 `yaml:"mode"`                 // "simple" or "plugin"
+	Percent    float64                `yaml:"percent,omitempty"`    // simple mode: flat effective rate
+	Deductions []TaxDeduction         `yaml:"deductions,omitempty"` // simple mode: itemized deductions
+	Plugin     string                 `yaml:"plugin,omitempty"`     // plugin mode: plugin ID
+	Params     map[string]interface{} `yaml:"params,omitempty"`     // plugin mode: forwarded verbatim
+}
+
+// TaxDeduction is a named deduction percentage for simple-mode tax
+type TaxDeduction struct {
+	Label   string  `yaml:"label"`
+	Percent float64 `yaml:"percent"`
 }
 
 // Debt represents a long-standing obligation

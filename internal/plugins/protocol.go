@@ -45,7 +45,20 @@ type FXRatesResponse struct {
 	AsOf  string             `json:"as_of"` // YYYY-MM
 }
 
-// TODO: Add more capability-specific request/response types:
-// - I18nTranslateRequest/Response
-// - StorageWriteRequest/Response
-// - etc.
+// TaxCalculationRequest is the params for CalculateTax on tax_calculation capability
+type TaxCalculationRequest struct {
+	GrossAmountBase float64                `json:"gross_amount_base"`
+	AnnualRevenue   float64                `json:"annual_revenue"`
+	Params          map[string]interface{} `json:"params,omitempty"`
+}
+
+// TaxCalculationResponse is the result for CalculateTax
+type TaxCalculationResponse struct {
+	LineItems []TaxLineItemResponse `json:"line_items"`
+}
+
+// TaxLineItemResponse is a single tax component returned by the plugin
+type TaxLineItemResponse struct {
+	Label  string  `json:"label"`
+	Amount float64 `json:"amount"`
+}

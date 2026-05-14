@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/yfernandes/yamlang/internal/engine"
+	"github.com/yfernandes/uyuni/internal/engine"
 )
 
 // TaxPluginProvider bridges the plugin Client to the engine.TaxProvider interface

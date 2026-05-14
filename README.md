@@ -1,12 +1,12 @@
-# YAMLANG - Yago's Auxiliary Money Language
+# Uyuni - Yago's Auxiliary Money Language
 
 > "When can I buy cool shit?" - The Financial Planner
 
 A personal finance projection engine that helps you plan your financial future through a declarative YAML configuration.
 
-## What is YAMLANG?
+## What is Uyuni?
 
-YAMLANG is a **deterministic, plugin-based financial projection engine** written in Go. It takes a human-readable YAML configuration describing your income, expenses, debts, and purchases, and tells you:
+Uyuni is a **deterministic, plugin-based financial projection engine** written in Go. It takes a human-readable YAML configuration describing your income, expenses, debts, and purchases, and tells you:
 
 - When you can afford to buy things
 - How your accounts will look month by month
@@ -29,10 +29,10 @@ YAMLANG is a **deterministic, plugin-based financial projection engine** written
 ## Project Structure
 
 ```
-yamlang/
+uyuni/
 ├── cmd/                    # Application entry points
-│   ├── yamlang-cli/       # Basic CLI tool
-│   └── yamlang-tui/       # Bubble Tea TUI (future)
+│   ├── uyuni-cli/       # Basic CLI tool
+│   └── uyuni-tui/       # Bubble Tea TUI (future)
 ├── internal/              # Private application code
 │   ├── config/           # YAML loading and validation
 │   ├── domain/           # Core business types
@@ -40,7 +40,7 @@ yamlang/
 │   ├── plugins/          # Plugin protocol and registry
 │   └── i18n/             # Internationalization
 ├── pkg/                   # Public API
-│   └── yamlang/          # Importable library
+│   └── uyuni/          # Importable library
 ├── examples/              # Example configurations
 │   └── configs/
 ├── locales/              # Translation files
@@ -54,7 +54,7 @@ yamlang/
 make build
 
 # Run a projection with the example config
-./bin/yamlang-cli run examples/configs/minimal.yaml
+./bin/uyuni-cli run examples/configs/minimal.yaml
 
 # Output will be written to output.csv
 ```

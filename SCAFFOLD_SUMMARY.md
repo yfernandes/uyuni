@@ -1,6 +1,6 @@
-# YAMLANG Project Scaffold Summary
+# Uyuni Project Scaffold Summary
 
-This document summarizes the scaffolding that has been created for the YAMLANG project.
+This document summarizes the scaffolding that has been created for the Uyuni project.
 
 ## What Was Created
 
@@ -15,8 +15,8 @@ A complete Go project structure with:
 ### 📦 Packages Created
 
 #### 1. **cmd/** - Application Entry Points
-- `cmd/yamlang-cli/main.go` - CLI tool (placeholder)
-- `cmd/yamlang-tui/main.go` - TUI tool (placeholder, future Bubble Tea)
+- `cmd/uyuni-cli/main.go` - CLI tool (placeholder)
+- `cmd/uyuni-tui/main.go` - TUI tool (placeholder, future Bubble Tea)
 
 #### 2. **internal/config** - Configuration Layer
 - `loader.go` - YAML loading and validation (TODO)
@@ -49,7 +49,7 @@ A complete Go project structure with:
 - `translate.go` - Translation and formatting (TODO)
 - Test files
 
-#### 7. **pkg/yamlang** - Public API
+#### 7. **pkg/uyuni** - Public API
 - `engine.go` - High-level engine API (TODO)
 - `types.go` - Public type definitions ✅
 - `engine_test.go` - Test placeholders
@@ -122,13 +122,13 @@ A complete Go project structure with:
    - Translation with formatting
    - Locale-specific number/currency/date formatting
 
-7. **CLI Commands** (`cmd/yamlang-cli/main.go`)
+7. **CLI Commands** (`cmd/uyuni-cli/main.go`)
    - `run` command
    - `validate` command
    - `version` command
    - Output formatting
 
-8. **Public API** (`pkg/yamlang/engine.go`)
+8. **Public API** (`pkg/uyuni/engine.go`)
    - Wire up all layers
    - Implement high-level methods
 
@@ -175,12 +175,12 @@ Total:              37 files
    - Impact: Key differentiator
 
 5. **Wire up Public API**
-   - File: `pkg/yamlang/engine.go`
+   - File: `pkg/uyuni/engine.go`
    - Complexity: Low
    - Impact: Makes it usable
 
 6. **Implement CLI Commands**
-   - File: `cmd/yamlang-cli/main.go`
+   - File: `cmd/uyuni-cli/main.go`
    - Complexity: Low
    - Impact: User-facing
 
@@ -233,10 +233,10 @@ go build ./...
 go test ./...
 
 # Build CLI
-go build -o bin/yamlang-cli ./cmd/yamlang-cli
+go build -o bin/uyuni-cli ./cmd/uyuni-cli
 
 # Run it (will show placeholder message)
-./bin/yamlang-cli
+./bin/uyuni-cli
 ```
 
 ## Learning Path
@@ -287,4 +287,4 @@ All design decisions are documented in:
 ---
 
 Generated: 2025-11-19
-Project: YAMLANG v0.1.0-dev
+Project: Uyuni v0.1.0-dev

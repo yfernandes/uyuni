@@ -3,7 +3,7 @@ package engine
 import (
 	"fmt"
 
-	"github.com/yfernandes/yamlang/internal/domain"
+	"github.com/yfernandes/uyuni/internal/domain"
 )
 
 // PurchasePlanner handles the "when can I buy cool shit?" logic

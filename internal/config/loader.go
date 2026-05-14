@@ -244,7 +244,40 @@ func (l *Loader) validateIncome(cfg *Config) error {
 				return fmt.Errorf("income '%s': formula is only valid for derived income", id)
 			}
 		}
+
+		if income.Tax != nil {
+			if err := l.validateTaxConfig("income."+id, income.Tax); err != nil {
+				return err
+			}
+		}
 	}
+	return nil
+}
+
+func (l *Loader) validateTaxConfig(path string, tax *TaxConfig) error {
+	if tax.Mode != "simple" && tax.Mode != "plugin" {
+		return fmt.Errorf("%s.tax.mode '%s' is invalid (must be 'simple' or 'plugin')", path, tax.Mode)
+	}
+
+	if tax.Mode == "simple" {
+		hasDeductions := len(tax.Deductions) > 0
+		if tax.Percent != 0 && hasDeductions {
+			return fmt.Errorf("%s.tax: cannot specify both percent and deductions", path)
+		}
+		if tax.Percent <= 0 && !hasDeductions {
+			return fmt.Errorf("%s.tax.percent must be > 0 (or use deductions instead)", path)
+		}
+		if tax.Percent > 100 {
+			return fmt.Errorf("%s.tax.percent must be <= 100", path)
+		}
+	}
+
+	if tax.Mode == "plugin" {
+		if tax.Plugin == "" {
+			return fmt.Errorf("%s.tax.plugin is required for plugin mode", path)
+		}
+	}
+
 	return nil
 }
 
@@ -487,7 +520,7 @@ func (l *Loader) validatePlugins(cfg *Config) error {
 			return fmt.Errorf("plugin %s: at least one capability is required", plugin.ID)
 		}
 
-		validCapabilities := map[string]bool{"fx_rates": true, "i18n": true, "storage": true}
+		validCapabilities := map[string]bool{"fx_rates": true, "i18n": true, "storage": true, "tax_calculation": true}
 		for _, cap := range plugin.Capabilities {
 			if !validCapabilities[cap] {
 				return fmt.Errorf("plugin %s: capability '%s' is unknown", plugin.ID, cap)

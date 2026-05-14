@@ -1,4 +1,4 @@
-# YAMLANG Spec Refinements
+# Uyuni Spec Refinements
 
 This document addresses conceptual issues and edge cases in the v0.1 spec.
 

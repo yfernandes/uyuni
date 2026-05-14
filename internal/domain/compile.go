@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yfernandes/yamlang/internal/config"
+	"github.com/yfernandes/uyuni/internal/config"
 )
 
 // Compiler transforms config DTOs into the domain model
@@ -678,6 +678,7 @@ func (c *Compiler) compileIncome(cfg *config.Config) ([]*Cashflow, error) {
 			Metadata:       inc.Meta,
 			Currency:       currency,
 			OriginalAmount: inc.Amount,
+			Tax:            compileTaxConfig(inc.Tax),
 		})
 	}
 
@@ -716,10 +717,37 @@ func (c *Compiler) compileIncome(cfg *config.Config) ([]*Cashflow, error) {
 			Metadata:       inc.Meta,
 			Currency:       currency,
 			OriginalAmount: amount,
+			Tax:            compileTaxConfig(inc.Tax),
 		})
 	}
 
 	return cashflows, nil
+}
+
+func compileTaxConfig(tax *config.TaxConfig) *CompiledTaxConfig {
+	if tax == nil {
+		return nil
+	}
+	compiled := &CompiledTaxConfig{
+		Mode:   TaxMode(tax.Mode),
+		Params: tax.Params,
+	}
+	if tax.Mode == "plugin" {
+		compiled.PluginID = tax.Plugin
+		return compiled
+	}
+	// simple mode: normalise percent shorthand into single-element deductions list
+	if tax.Percent != 0 {
+		compiled.Deductions = []CompiledTaxDeduction{{Label: "Tax", Percent: tax.Percent}}
+	} else {
+		for _, d := range tax.Deductions {
+			compiled.Deductions = append(compiled.Deductions, CompiledTaxDeduction{
+				Label:   d.Label,
+				Percent: d.Percent,
+			})
+		}
+	}
+	return compiled
 }
 
 func evaluateFormula(formula *config.Formula, baseAmounts map[string]float64) (float64, error) {

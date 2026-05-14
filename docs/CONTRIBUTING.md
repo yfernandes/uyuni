@@ -1,10 +1,10 @@
-# Contributing to YAMLANG
+# Contributing to Uyuni
 
-Thanks for your interest in contributing to YAMLANG!
+Thanks for your interest in contributing to Uyuni!
 
 ## Project Goals
 
-YAMLANG is primarily a **learning project** for Go, but we welcome:
+Uyuni is primarily a **learning project** for Go, but we welcome:
 
 - Bug reports
 - Feature suggestions
@@ -40,7 +40,7 @@ YAMLANG is primarily a **learning project** for Go, but we welcome:
    ```bash
    make build
    # or
-   go build ./cmd/yamlang-cli
+   go build ./cmd/uyuni-cli
    ```
 
 ## Project Structure

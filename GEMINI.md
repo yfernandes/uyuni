@@ -1,10 +1,10 @@
 # GEMINI.md
 
-This file provides context and guidelines for Gemini when working on the YAMLANG project.
+This file provides context and guidelines for Gemini when working on the Uyuni project.
 
 ## Project Overview
 
-**YAMLANG** (Yago's Auxiliary Money Language) is a deterministic, plugin-based financial projection engine written in Go. It processes YAML configurations to project financial futures.
+**Uyuni** (Yago's Auxiliary Money Language) is a deterministic, plugin-based financial projection engine written in Go. It processes YAML configurations to project financial futures.
 
 ## Current State Analysis (2026-01-06)
 
@@ -17,13 +17,13 @@ There is a discrepancy between the documentation (`CLAUDE.md`) and the codebase 
 -   **Engine Layer (`internal/engine/`)**: ⚠️ **IMPLEMENTED BUT UNCONNECTED**.
     -   `simulate.go` contains a full `Run()` method with simulation logic (cashflow evaluation, purchase scheduling).
     -   `CLAUDE.md` lists this as "NOT STARTED", but the code exists.
--   **CLI (`cmd/yamlang-cli/`)**: 🚧 **PARTIAL**.
+-   **CLI (`cmd/uyuni-cli/`)**: 🚧 **PARTIAL**.
     -   The `run` command currently uses a **dummy implementation** (`generateProjectionCSV`) that performs simple summation.
     -   It does **NOT** yet use the real `internal/engine` or `internal/domain` logic.
 
 ## Immediate Goals
 
-1.  **Wire up the Real Engine**: Replace the dummy logic in `cmd/yamlang-cli/main.go` with the actual `domain.Compiler` and `engine.Engine`.
+1.  **Wire up the Real Engine**: Replace the dummy logic in `cmd/uyuni-cli/main.go` with the actual `domain.Compiler` and `engine.Engine`.
 2.  **Verify Domain/Engine Logic**: Since the code exists but might be untested/unfinished, adding tests and verifying behavior is crucial.
 
 ## Architecture & Conventions
@@ -63,7 +63,7 @@ go test ./...
 make build
 
 # Run CLI (currently uses dummy logic)
-./bin/yamlang-cli run examples/configs/minimal.yaml
+./bin/uyuni-cli run examples/configs/minimal.yaml
 
 # Lint
 make lint

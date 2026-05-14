@@ -1,4 +1,4 @@
-# YAMLANG Transaction History
+# Uyuni Transaction History
 
 This document defines the transaction log format for tracking actual financial movements.
 
@@ -268,7 +268,7 @@ transactions:
 4. Show variance report
 
 ```bash
-yamlang-cli compare config.yaml transactions.yaml
+uyuni-cli compare config.yaml transactions.yaml
 ```
 
 ### Phase 2: Import
@@ -311,7 +311,7 @@ my-finances/
 
 **Recommendation**: Start with single file for MVP/testing, split later when it gets unwieldy.
 
-**Future**: Add `yamlang-cli tx split` command to auto-split by month.
+**Future**: Add `uyuni-cli tx split` command to auto-split by month.
 
 ## MVP Implementation Plan
 
@@ -358,7 +358,7 @@ my-finances/
 
 ```bash
 # Add transaction manually
-yamlang-cli tx add \
+uyuni-cli tx add \
   --date 2025-09-15 \
   --from checking \
   --to expenses.groceries \
@@ -366,13 +366,13 @@ yamlang-cli tx add \
   --description "Supermarket"
 
 # Import from CSV
-yamlang-cli tx import bank-export.csv
+uyuni-cli tx import bank-export.csv
 
 # Compare with projection
-yamlang-cli compare config.yaml transactions/2025/09-september.yaml
+uyuni-cli compare config.yaml transactions/2025/09-september.yaml
 
 # Show month summary
-yamlang-cli tx summary --month 2025-09
+uyuni-cli tx summary --month 2025-09
 ```
 
 ## Domain Model (Preview)

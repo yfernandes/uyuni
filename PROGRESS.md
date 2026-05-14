@@ -1,4 +1,4 @@
-# YAMLANG Project Progress
+# Uyuni Project Progress
 
 This file tracks completed work and project history.
 
@@ -37,7 +37,7 @@ The core engine is fully implemented, tested, and functional.
   - Forced investment rules
 - **Testing**: 46% coverage, 35+ tests
 
-#### 4. Public API (`pkg/yamlang/`)
+#### 4. Public API (`pkg/uyuni/`)
 - **Status**: 100% Complete
 - **Features**:
   - High-level `LoadAndRun` workflow
@@ -45,7 +45,7 @@ The core engine is fully implemented, tested, and functional.
   - Result helpers
 - **Testing**: 5 integration tests
 
-#### 5. CLI (`cmd/yamlang-cli/`)
+#### 5. CLI (`cmd/uyuni-cli/`)
 - **Status**: 100% Complete (Phase 1)
 - **Commands**:
   - `run`: Generate projections (CSV output)
@@ -113,7 +113,7 @@ The core engine is fully implemented, tested, and functional.
   - [x] Helper functions
 
 #### Public API
-- [x] `pkg/yamlang/engine.go`
+- [x] `pkg/uyuni/engine.go`
   - [x] Implement `NewEngine()`
   - [x] Implement `LoadAndRun()`
   - [x] Implement `LoadAndRunFromReader()`
@@ -123,7 +123,7 @@ The core engine is fully implemented, tested, and functional.
   - [x] Write integration tests
 
 #### CLI
-- [x] `cmd/yamlang-cli/main.go`
+- [x] `cmd/uyuni-cli/main.go`
   - [x] Implement command structure
     - [x] `run`
     - [x] `validate`

@@ -2,7 +2,7 @@
 
 # Default target
 help:
-	@echo "YAMLANG - Yago's Auxiliary Money Language"
+	@echo "Uyuni - Yago's Auxiliary Money Language"
 	@echo ""
 	@echo "Available targets:"
 	@echo "  build      - Build all binaries"
@@ -18,10 +18,10 @@ help:
 
 # Build binaries
 build:
-	@echo "Building yamlang-cli..."
-	@go build -o bin/yamlang-cli ./cmd/yamlang-cli
-	@echo "Building yamlang-tui..."
-	@go build -o bin/yamlang-tui ./cmd/yamlang-tui
+	@echo "Building uyuni-cli..."
+	@go build -o bin/uyuni-cli ./cmd/uyuni-cli
+	@echo "Building uyuni-tui..."
+	@go build -o bin/uyuni-tui ./cmd/uyuni-tui
 	@echo "Done!"
 
 # Run tests
@@ -45,8 +45,8 @@ clean:
 
 # Install to GOPATH/bin
 install:
-	@go install ./cmd/yamlang-cli
-	@go install ./cmd/yamlang-tui
+	@go install ./cmd/uyuni-cli
+	@go install ./cmd/uyuni-tui
 	@echo "Installed to $(shell go env GOPATH)/bin"
 
 # Run linters
@@ -60,9 +60,9 @@ fmt:
 
 # Run CLI with example config
 run:
-	@go run ./cmd/yamlang-cli run examples/configs/minimal.yaml
+	@go run ./cmd/uyuni-cli run examples/configs/minimal.yaml
 
 # Development mode (placeholder for future hot reload)
 dev:
 	@echo "Development mode not yet implemented"
-	@echo "For now, use: make build && ./bin/yamlang-cli"
+	@echo "For now, use: make build && ./bin/uyuni-cli"

@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yfernandes/yamlang/internal/domain"
+	"github.com/yfernandes/uyuni/internal/domain"
 )
 
 // Engine is the core simulation engine
@@ -18,13 +18,36 @@ type Engine struct {
 // Dependencies are the interfaces the engine needs
 // These are satisfied by plugins or built-in implementations
 type Dependencies struct {
-	FXProvider FXProvider
-	// Future: Logger, Clock, etc.
+	FXProvider   FXProvider
+	TaxProviders map[string]TaxProvider
 }
 
 // FXProvider interface for getting exchange rates
 type FXProvider interface {
 	GetRates(ctx context.Context, base string, symbols []string, atMonth string) (map[string]float64, error)
+}
+
+// TaxProvider interface for delegating tax calculation to a plugin
+type TaxProvider interface {
+	CalculateTax(ctx context.Context, req TaxRequest) (*TaxResult, error)
+}
+
+// TaxRequest carries the income amount (post-FX, in base currency) to the provider
+type TaxRequest struct {
+	GrossAmountBase float64
+	AnnualRevenue   float64
+	Params          map[string]interface{}
+}
+
+// TaxResult carries the breakdown returned by the provider
+type TaxResult struct {
+	LineItems []TaxLineItem
+}
+
+// TaxLineItem is a single tax component (e.g. DAS, INSS, IRPF)
+type TaxLineItem struct {
+	Label  string
+	Amount float64
 }
 
 // NewEngine creates a new simulation engine
@@ -66,6 +89,7 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 	totalIncome := 0.0
 	totalExpenses := 0.0
 	totalDebts := 0.0
+	totalTaxes := 0.0
 	totalInvestments := 0.0
 
 	for monthIdx := 0; monthIdx < horizonMonths; monthIdx++ {
@@ -113,6 +137,45 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 					balances[cf.Account] += amount
 					monthResult.Income += amount
 					totalIncome += amount
+					// Apply tax deductions immediately after income
+					if cf.Tax != nil {
+						var lineItems []TaxLineItem
+						switch cf.Tax.Mode {
+						case domain.TaxModeSimple:
+							for _, d := range cf.Tax.Deductions {
+								lineItems = append(lineItems, TaxLineItem{
+									Label:  d.Label,
+									Amount: amount * d.Percent / 100.0,
+								})
+							}
+						case domain.TaxModePlugin:
+							provider, ok := e.deps.TaxProviders[cf.Tax.PluginID]
+							if !ok {
+								return nil, fmt.Errorf("month %d: income %s requires tax plugin '%s' which is not registered", monthIdx, cf.ID, cf.Tax.PluginID)
+							}
+							taxResult, err := provider.CalculateTax(ctx, TaxRequest{
+								GrossAmountBase: amount,
+								AnnualRevenue:   amount * 12,
+								Params:          cf.Tax.Params,
+							})
+							if err != nil {
+								return nil, fmt.Errorf("month %d: tax plugin '%s' error: %w", monthIdx, cf.Tax.PluginID, err)
+							}
+							lineItems = taxResult.LineItems
+						}
+						for _, item := range lineItems {
+							balances[cf.Account] -= item.Amount
+							monthResult.Taxes += item.Amount
+							totalTaxes += item.Amount
+							monthResult.Cashflows = append(monthResult.Cashflows, &CashflowDetail{
+								ID:      cf.ID + ".tax." + item.Label,
+								Label:   item.Label,
+								Kind:    domain.CashflowKindTax,
+								Amount:  item.Amount,
+								Account: cf.Account,
+							})
+						}
+					}
 				case domain.CashflowKindExpense:
 					balances[cf.Account] -= amount // Expenses reduce balance
 					monthResult.Expenses += amount
@@ -181,7 +244,7 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 		}
 
 		// Calculate net cashflow
-		monthResult.NetCashflow = monthResult.Income - monthResult.Expenses - monthResult.Debts - monthResult.Investments
+		monthResult.NetCashflow = monthResult.Income - monthResult.Expenses - monthResult.Debts - monthResult.Taxes - monthResult.Investments
 
 		// Copy current balances to month result
 		for id, bal := range balances {
@@ -229,6 +292,7 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 		TotalIncome:           totalIncome,
 		TotalExpenses:         totalExpenses,
 		TotalDebts:            totalDebts,
+		TotalTaxes:            totalTaxes,
 		TotalInvestments:      totalInvestments,
 		FinalBalances:         balances,
 		PurchasesAffordable:   affordable,
@@ -256,8 +320,9 @@ type MonthResult struct {
 	Income      float64            // total income this month
 	Expenses    float64            // total expenses this month
 	Debts       float64            // total debt payments this month
+	Taxes       float64            // total tax deductions this month
 	Investments float64            // forced investments this month
-	NetCashflow float64            // income - expenses - debts - investments
+	NetCashflow float64            // income - expenses - debts - taxes - investments
 	Balances    map[string]float64 // account balances at end of month
 	Cashflows   []*CashflowDetail  // detailed cashflow items for this month
 }
@@ -289,6 +354,7 @@ type ProjectionSummary struct {
 	TotalIncome           float64
 	TotalExpenses         float64
 	TotalDebts            float64
+	TotalTaxes            float64
 	TotalInvestments      float64
 	FinalBalances         map[string]float64
 	PurchasesAffordable   int

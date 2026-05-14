@@ -1,6 +1,6 @@
-# Getting Started with YAMLANG
+# Getting Started with Uyuni
 
-This guide will help you get started with YAMLANG development.
+This guide will help you get started with Uyuni development.
 
 ## Prerequisites
 
@@ -14,8 +14,8 @@ This guide will help you get started with YAMLANG development.
 
 ```bash
 # Clone the repository
-git clone https://github.com/yagofernandes/yamlang.git
-cd yamlang
+git clone https://github.com/yagofernandes/uyuni.git
+cd uyuni
 
 # Install dependencies
 go mod download
@@ -23,10 +23,10 @@ go mod download
 # Build the CLI
 make build
 # or
-go build -o bin/yamlang-cli ./cmd/yamlang-cli
+go build -o bin/uyuni-cli ./cmd/uyuni-cli
 
 # Run the CLI
-./bin/yamlang-cli
+./bin/uyuni-cli
 ```
 
 ## Project Status
@@ -68,7 +68,7 @@ The following components need implementation (in priority order):
    - Free cash calculation
    - Purchase scheduling
 
-5. **CLI Commands** (`cmd/yamlang-cli/main.go`)
+5. **CLI Commands** (`cmd/uyuni-cli/main.go`)
    - `run` command
    - `validate` command
    - Output formatting
@@ -78,17 +78,17 @@ The following components need implementation (in priority order):
 ### Directory Structure
 
 ```
-yamlang/
+uyuni/
 ├── cmd/                    # Application entry points
-│   ├── yamlang-cli/       # CLI tool (main.go)
-│   └── yamlang-tui/       # TUI (future)
+│   ├── uyuni-cli/       # CLI tool (main.go)
+│   └── uyuni-tui/       # TUI (future)
 ├── internal/              # Private implementation
 │   ├── config/           # YAML loading (loader.go, schema.go)
 │   ├── domain/           # Domain model (model.go, compile.go)
 │   ├── engine/           # Simulation (simulate.go, purchases.go)
 │   ├── plugins/          # Plugin system
 │   └── i18n/             # Internationalization
-├── pkg/yamlang/          # Public API
+├── pkg/uyuni/          # Public API
 ├── examples/configs/     # Example YAML files
 ├── locales/              # Translation files
 └── docs/                 # Documentation
@@ -134,18 +134,18 @@ go fmt ./...
 ```bash
 make build
 # or
-go build ./cmd/yamlang-cli
+go build ./cmd/uyuni-cli
 ```
 
 ### 5. Run
 
 ```bash
-./bin/yamlang-cli run examples/configs/minimal.yaml
+./bin/uyuni-cli run examples/configs/minimal.yaml
 ```
 
 ## Understanding the Spec
 
-YAMLANG uses a declarative YAML configuration. Here's a minimal example:
+Uyuni uses a declarative YAML configuration. Here's a minimal example:
 
 ```yaml
 version: "0.1"
@@ -258,7 +258,7 @@ func TestLoaderLoad(t *testing.T) {
 
 ```go
 func TestEndToEnd(t *testing.T) {
-    engine := yamlang.NewEngine(yamlang.EngineOptions{})
+    engine := uyuni.NewEngine(uyuni.EngineOptions{})
     result, err := engine.LoadAndRun(context.Background(), "testdata/minimal.yaml")
 
     if err != nil {

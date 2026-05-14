@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yfernandes/yamlang/internal/domain"
+	"github.com/yfernandes/uyuni/internal/domain"
 )
 
 func TestEngineRun(t *testing.T) {

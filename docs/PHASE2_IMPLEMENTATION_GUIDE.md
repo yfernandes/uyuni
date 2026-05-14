@@ -26,7 +26,7 @@ Screen refreshes with new data
 
 ### Pattern 1: List View Screen
 
-**File**: `cmd/yamlang-tui/screens/config_<subsection>.go`
+**File**: `cmd/uyuni-tui/screens/config_<subsection>.go`
 
 **Template**:
 
@@ -37,7 +37,7 @@ import (
  "github.com/charmbracelet/bubbles/table"
  tea "github.com/charmbracelet/bubbletea"
  "github.com/charmbracelet/lipgloss"
- "github.com/yfernandes/yamlang/internal/config"
+ "github.com/yfernandes/uyuni/internal/config"
 )
 
 type <Subsection>Screen struct {
@@ -137,13 +137,13 @@ func (s *<Subsection>Screen) UpdateData(cfg *config.Config) {
 }
 ```
 
-**Example**: See `cmd/yamlang-tui/screens/timeline.go` for table usage patterns.
+**Example**: See `cmd/uyuni-tui/screens/timeline.go` for table usage patterns.
 
 ---
 
 ### Pattern 2: Modal Component
 
-**File**: `cmd/yamlang-tui/components/<subsection>_modal.go`
+**File**: `cmd/uyuni-tui/components/<subsection>_modal.go`
 
 **Template**:
 
@@ -155,7 +155,7 @@ import (
  "github.com/charmbracelet/bubbles/textinput"
  tea "github.com/charmbracelet/bubbletea"
  "github.com/charmbracelet/lipgloss"
- "github.com/yfernandes/yamlang/internal/config"
+ "github.com/yfernandes/uyuni/internal/config"
 )
 
 const (
@@ -276,13 +276,13 @@ func (m *<Subsection>ModalModel) SetSize(width, height int) {
 }
 ```
 
-**Example**: See `cmd/yamlang-tui/components/modal.go` (PurchaseModal).
+**Example**: See `cmd/uyuni-tui/components/modal.go` (PurchaseModal).
 
 ---
 
 ### Pattern 3: Wiring to ConfigScreen
 
-**File**: `cmd/yamlang-tui/model.go`
+**File**: `cmd/uyuni-tui/model.go`
 
 Add screen and modal fields:
 
@@ -302,7 +302,7 @@ type Model struct {
 }
 ```
 
-**File**: `cmd/yamlang-tui/update.go`
+**File**: `cmd/uyuni-tui/update.go`
 
 1. **Initialize screen** in `tea.WindowSizeMsg` handler:
 
@@ -473,7 +473,7 @@ func (m Model) updateAccountModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 
 ### Pattern 4: Rendering Modal in View
 
-**File**: `cmd/yamlang-tui/view.go`
+**File**: `cmd/uyuni-tui/view.go`
 
 Update the ScreenConfig case to check for subsection and modals:
 
@@ -525,14 +525,14 @@ func (m Model) renderAccountModal(background string) string {
 
 ### Pattern 5: Validation Functions
 
-**File**: `cmd/yamlang-tui/validation.go` (new file)
+**File**: `cmd/uyuni-tui/validation.go` (new file)
 
 ```go
 package main
 
 import (
  "fmt"
- "github.com/yfernandes/yamlang/internal/config"
+ "github.com/yfernandes/uyuni/internal/config"
 )
 
 // CanDeleteAccount checks if an account can be safely deleted
@@ -677,7 +677,7 @@ For each subsection (Accounts, Events, Income, Debts, Plugins):
 
 ### 1. Create Screen
 
-- [ ] Create `cmd/yamlang-tui/screens/config_<subsection>.go`
+- [ ] Create `cmd/uyuni-tui/screens/config_<subsection>.go`
 - [ ] Define table columns matching config fields
 - [ ] Implement `New<Subsection>Screen()` constructor
 - [ ] Implement `Update()` with table navigation
@@ -687,7 +687,7 @@ For each subsection (Accounts, Events, Income, Debts, Plugins):
 
 ### 2. Create Modal
 
-- [ ] Create `cmd/yamlang-tui/components/<subsection>_modal.go`
+- [ ] Create `cmd/uyuni-tui/components/<subsection>_modal.go`
 - [ ] Define field constants (basic first, then advanced)
 - [ ] Create textinput fields for all config fields
 - [ ] Implement `New<Subsection>Modal()` with pre-filled values for edit

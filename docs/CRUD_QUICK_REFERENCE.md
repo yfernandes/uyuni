@@ -8,7 +8,7 @@ This is a complete working example. Copy this pattern for Events, Income, Debts,
 
 ---
 
-## 1. Screen File: `cmd/yamlang-tui/screens/config_accounts.go`
+## 1. Screen File: `cmd/uyuni-tui/screens/config_accounts.go`
 
 ```go
 package screens
@@ -18,7 +18,7 @@ import (
 	"github.com/charmbracelet/bubbles/table"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/yfernandes/yamlang/internal/config"
+	"github.com/yfernandes/uyuni/internal/config"
 )
 
 type AccountsScreen struct {
@@ -134,7 +134,7 @@ func (s *AccountsScreen) UpdateData(cfg *config.Config) {
 
 ---
 
-## 2. Modal File: `cmd/yamlang-tui/components/account_modal.go`
+## 2. Modal File: `cmd/uyuni-tui/components/account_modal.go`
 
 ```go
 package components
@@ -146,7 +146,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/yfernandes/yamlang/internal/config"
+	"github.com/yfernandes/uyuni/internal/config"
 )
 
 const (
@@ -337,7 +337,7 @@ func (m *AccountModalModel) GetItemID() string {
 
 ---
 
-## 3. Model Updates: `cmd/yamlang-tui/model.go`
+## 3. Model Updates: `cmd/uyuni-tui/model.go`
 
 Add these fields to the Model struct:
 
@@ -374,7 +374,7 @@ type Model struct {
 
 ---
 
-## 4. Update Routing: `cmd/yamlang-tui/update.go`
+## 4. Update Routing: `cmd/uyuni-tui/update.go`
 
 ### A. Initialize screens (in WindowSizeMsg handler):
 
@@ -560,7 +560,7 @@ func (m Model) updateAccountModal(msg tea.KeyMsg) (Model, tea.Cmd) {
 
 ---
 
-## 5. View Updates: `cmd/yamlang-tui/view.go`
+## 5. View Updates: `cmd/uyuni-tui/view.go`
 
 ### A. Add subsection rendering (in View function):
 
@@ -638,7 +638,7 @@ func (m Model) renderAccountModal(background string) string {
 
 ---
 
-## 6. Validation: Add to `cmd/yamlang-tui/validation.go`
+## 6. Validation: Add to `cmd/uyuni-tui/validation.go`
 
 See the full validation.go content in the PHASE2_IMPLEMENTATION_GUIDE.md.
 
@@ -653,7 +653,7 @@ After implementing each subsection:
 make clean && make build
 
 # Run TUI
-./bin/yamlang-tui examples/configs/minimal.yaml
+./bin/uyuni-tui examples/configs/minimal.yaml
 
 # Test sequence:
 1. Tab to Config screen

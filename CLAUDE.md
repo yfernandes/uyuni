@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**YAMLANG** (Yago's Auxiliary Money Language) is a deterministic, plugin-based financial projection engine written in Go. It takes a human-readable YAML configuration describing income, expenses, debts, and purchases, and projects your financial future month by month.
+**Uyuni** (Yago's Auxiliary Money Language) is a deterministic, plugin-based financial projection engine written in Go. It takes a human-readable YAML configuration describing income, expenses, debts, and purchases, and projects your financial future month by month.
 
 The project follows a clean layered architecture with strong separation of concerns and zero I/O dependencies in the core engine.
 
@@ -32,7 +32,7 @@ make coverage
 # Opens coverage.html with detailed line-by-line coverage
 
 # Build binaries
-make build  # Outputs to bin/yamlang-cli and bin/yamlang-tui
+make build  # Outputs to bin/uyuni-cli and bin/uyuni-tui
 
 # Format code
 make fmt
@@ -111,8 +111,8 @@ The codebase is organized into 5 distinct layers that must remain cleanly separa
 - **Note**: Validation is relaxed - command paths don't need to exist for development
 
 ### 5. Presentation Layer
-- **CLI** (`cmd/yamlang-cli/`) - ✅ FUNCTIONAL (basic run command)
-- **TUI** (`cmd/yamlang-tui/`) - Bubble Tea TUI (future)
+- **CLI** (`cmd/uyuni-cli/`) - ✅ FUNCTIONAL (basic run command)
+- **TUI** (`cmd/uyuni-tui/`) - Bubble Tea TUI (future)
 - **i18n** (`internal/i18n/`) - Internationalization with catalog-based translation
 
 ## Critical Design Principles
@@ -331,4 +331,18 @@ See `docs/PLUGIN_GUIDE.md` for full development guide.
 - Bank API integration (OFX, Open Banking)
 - Machine learning for expense prediction
 - Real-time reconciliation
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues (`github.com/yfernandes/uyuni`). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Uses default label vocabulary (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context repo — one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 - Web UI and mobile app

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/yfernandes/yamlang/internal/engine"
+	"github.com/yfernandes/uyuni/internal/engine"
 )
 
 // Behaviour: TaxPluginProvider calls subprocess and returns line items
