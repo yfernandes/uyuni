@@ -458,12 +458,13 @@ func (c *Compiler) compilePurchase(p *config.Purchase) ([]*Cashflow, error) {
 
 ---
 
-## Next Steps
+## Historical Next Steps
 
-1. **Update main spec.yaml** with refined purchase/payment model
-2. **Update config/schema.go** to match new structure
-3. **Update domain/model.go** with PaymentSpec type
-4. **Document these decisions** in ARCHITECTURE.md
+This section is retained as design history. Several items have since moved into `internal/config/schema.go`, `internal/domain/model.go`, and the example configs.
+
+1. Keep the example configs aligned with the supported YAML surface.
+2. Keep `internal/config/schema.go` and `internal/domain/model.go` aligned as payment features evolve.
+3. Document durable architecture decisions in ADRs or `docs/ARCHITECTURE.md`.
 
 ---
 

@@ -137,31 +137,11 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 					balances[cf.Account] += amount
 					monthResult.Income += amount
 					totalIncome += amount
-					// Apply tax deductions immediately after income
+					// Apply tax deductions immediately after income (amount is already in base currency)
 					if cf.Tax != nil {
-						var lineItems []TaxLineItem
-						switch cf.Tax.Mode {
-						case domain.TaxModeSimple:
-							for _, d := range cf.Tax.Deductions {
-								lineItems = append(lineItems, TaxLineItem{
-									Label:  d.Label,
-									Amount: amount * d.Percent / 100.0,
-								})
-							}
-						case domain.TaxModePlugin:
-							provider, ok := e.deps.TaxProviders[cf.Tax.PluginID]
-							if !ok {
-								return nil, fmt.Errorf("month %d: income %s requires tax plugin '%s' which is not registered", monthIdx, cf.ID, cf.Tax.PluginID)
-							}
-							taxResult, err := provider.CalculateTax(ctx, TaxRequest{
-								GrossAmountBase: amount,
-								AnnualRevenue:   amount * 12,
-								Params:          cf.Tax.Params,
-							})
-							if err != nil {
-								return nil, fmt.Errorf("month %d: tax plugin '%s' error: %w", monthIdx, cf.Tax.PluginID, err)
-							}
-							lineItems = taxResult.LineItems
+						lineItems, err := e.calculateTax(ctx, cf, amount, monthIdx)
+						if err != nil {
+							return nil, err
 						}
 						for _, item := range lineItems {
 							balances[cf.Account] -= item.Amount
@@ -254,28 +234,13 @@ func (e *Engine) Run(ctx context.Context, model *domain.Model) (*ProjectionResul
 		months = append(months, monthResult)
 	}
 
-	// 3. Schedule purchases based on priority and available cash
-	scheduledPurchases := e.schedulePurchases(model.Purchases, months, balances, model.Config.PriorityOrder)
+	// 3. Schedule purchases: greedy placement into earliest affordable month.
+	// Reads baseline balances from months[]; each scheduled purchase forward-deducts
+	// from all subsequent months so later purchases see reduced availability.
+	scheduledPurchases := schedulePurchases(model.Purchases, months, model.Config.PriorityOrder)
 
-	// 4. Apply scheduled purchases to month balances
-	for _, sp := range scheduledPurchases {
-		if sp.ScheduledAt != nil {
-			monthIdx := *sp.ScheduledAt
-			// Find the purchase to get the account
-			for _, purchase := range model.Purchases {
-				if purchase.ID == sp.PurchaseID {
-					account := purchase.Account
-					// Deduct from this month and all future months
-					for futureIdx := monthIdx; futureIdx < len(months); futureIdx++ {
-						months[futureIdx].Balances[account] -= sp.Cost
-					}
-					// Deduct from final balances too
-					balances[account] -= sp.Cost
-					break
-				}
-			}
-		}
-	}
+	// 4. Apply the purchase schedule back onto month balances.
+	applyPurchaseSchedule(scheduledPurchases, model.Purchases, months, balances)
 
 	// 5. Build summary
 	affordable := 0
@@ -544,25 +509,65 @@ func (e *Engine) evaluateInvestment(policy *domain.InvestmentPolicy, monthIndex 
 	}
 }
 
-// schedulePurchases determines when each purchase can be afforded
-func (e *Engine) schedulePurchases(purchases []*domain.Purchase, months []*MonthResult, finalBalances map[string]float64, priorityOrder string) []*ScheduledPurchase {
+// calculateTax computes tax line items for an income cashflow.
+// amount must already be in base currency (FX conversion precedes tax).
+// Simple mode: percentage deductions declared in config — no external call needed.
+// Plugin mode: delegates to the registered TaxProvider for jurisdiction-specific rules.
+func (e *Engine) calculateTax(ctx context.Context, cf *domain.Cashflow, amount float64, monthIdx int) ([]TaxLineItem, error) {
+	switch cf.Tax.Mode {
+	case domain.TaxModeSimple:
+		items := make([]TaxLineItem, 0, len(cf.Tax.Deductions))
+		for _, d := range cf.Tax.Deductions {
+			items = append(items, TaxLineItem{
+				Label:  d.Label,
+				Amount: amount * d.Percent / 100.0,
+			})
+		}
+		return items, nil
+
+	case domain.TaxModePlugin:
+		provider, ok := e.deps.TaxProviders[cf.Tax.PluginID]
+		if !ok {
+			return nil, fmt.Errorf("month %d: income %s requires tax plugin '%s' which is not registered", monthIdx, cf.ID, cf.Tax.PluginID)
+		}
+		result, err := provider.CalculateTax(ctx, TaxRequest{
+			GrossAmountBase: amount,
+			AnnualRevenue:   amount * 12,
+			Params:          cf.Tax.Params,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("month %d: tax plugin '%s' error: %w", monthIdx, cf.Tax.PluginID, err)
+		}
+		return result.LineItems, nil
+
+	default:
+		return nil, fmt.Errorf("month %d: income %s has unknown tax mode '%s'", monthIdx, cf.ID, cf.Tax.Mode)
+	}
+}
+
+// schedulePurchases determines when each purchase can be afforded.
+// Pure function: reads baseline month balances, returns a schedule without mutating anything.
+// Each scheduled purchase forward-deducts from availableCash so subsequent purchases
+// see the reduced availability (purchase at month 2 shadows months 3..N).
+func schedulePurchases(purchases []*domain.Purchase, months []*MonthResult, priorityOrder string) []*ScheduledPurchase {
 	if len(purchases) == 0 {
 		return nil
 	}
 
-	// Sort purchases by effective priority
 	sortedPurchases := make([]*domain.Purchase, len(purchases))
 	copy(sortedPurchases, purchases)
 	sortByPriority(sortedPurchases, priorityOrder)
 
 	scheduled := make([]*ScheduledPurchase, 0, len(purchases))
 
-	// Track available cash per account per month
+	// Snapshot baseline balances; mutated locally as purchases are slotted in.
 	availableCash := make(map[string]map[int]float64)
-	for accountID := range finalBalances {
-		availableCash[accountID] = make(map[int]float64)
-		for idx, month := range months {
-			availableCash[accountID][idx] = month.Balances[accountID]
+	if len(months) > 0 {
+		for accountID := range months[0].Balances {
+			availableCash[accountID] = make(map[int]float64)
+			for idx, month := range months {
+				availableCash[accountID][idx] = month.Balances[accountID]
+			}
 		}
 	}
 
@@ -611,6 +616,28 @@ func (e *Engine) schedulePurchases(purchases []*domain.Purchase, months []*Month
 	}
 
 	return scheduled
+}
+
+// applyPurchaseSchedule back-applies scheduled purchase costs onto month balances.
+// A purchase scheduled at month M reduces balances for M..N (the "shadow" effect on the output).
+func applyPurchaseSchedule(scheduled []*ScheduledPurchase, purchases []*domain.Purchase, months []*MonthResult, finalBalances map[string]float64) {
+	for _, sp := range scheduled {
+		if sp.ScheduledAt == nil {
+			continue
+		}
+		monthIdx := *sp.ScheduledAt
+		for _, purchase := range purchases {
+			if purchase.ID != sp.PurchaseID {
+				continue
+			}
+			account := purchase.Account
+			for futureIdx := monthIdx; futureIdx < len(months); futureIdx++ {
+				months[futureIdx].Balances[account] -= sp.Cost
+			}
+			finalBalances[account] -= sp.Cost
+			break
+		}
+	}
 }
 
 // Helper functions for date manipulation and formatting

@@ -26,7 +26,7 @@ func TestRun_NoTaxPlugin(t *testing.T) {
 	}
 
 	eng := engine.NewEngine(engine.Dependencies{
-		FXProvider:   &StaticFXProvider{},
+		FXProvider:   plugins.NewFXProvider(cfg.General.FX, nil),
 		TaxProviders: map[string]engine.TaxProvider{},
 	})
 	result, err := eng.Run(context.Background(), model)
@@ -101,7 +101,7 @@ func TestRun_TaxPlugin_Integration(t *testing.T) {
 	}
 
 	eng := engine.NewEngine(engine.Dependencies{
-		FXProvider:   &StaticFXProvider{},
+		FXProvider:   plugins.NewFXProvider(cfg.General.FX, nil),
 		TaxProviders: taxProviders,
 	})
 	result, err := eng.Run(ctx, model)

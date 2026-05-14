@@ -17,13 +17,15 @@ Uyuni is a **deterministic, plugin-based financial projection engine** written i
 
 ## Project Status
 
-✅ **MVP Working** - Core engine and CLI are functional.
+✅ **Functional MVP** - The core projection engine, CLI, Bubble Tea TUI, transaction commands, and first-party plugins are implemented.
 
-## Features (Planned)
+## Features
 
 - 📊 **Month-by-month projections** - See your financial future unfold
 - 🎯 **Priority-based purchase planning** - Know when you can buy what you want
-- 🔌 **Plugin system** - Extend with FX rates, AI categorization, etc.
+- 🧾 **Transaction tracking** - Compare projected plans against actual spending
+- 🧮 **Taxes and debts** - Model debt repayment and simple or plugin-backed tax deductions
+- 🔌 **Plugin system** - Extend with FX rates and jurisdiction-specific tax logic
 - 🌍 **i18n from day 1** - Built with internationalization in mind
 - 📱 **TUI interface** - Beautiful terminal UI with Bubble Tea
 - 🧮 **Pure engine** - Core logic has zero I/O dependencies
@@ -34,12 +36,13 @@ Uyuni is a **deterministic, plugin-based financial projection engine** written i
 uyuni/
 ├── cmd/                    # Application entry points
 │   ├── uyuni-cli/       # Basic CLI tool
-│   └── uyuni-tui/       # Bubble Tea TUI (future)
+│   └── uyuni-tui/       # Bubble Tea TUI
 ├── internal/              # Private application code
 │   ├── config/           # YAML loading and validation
 │   ├── domain/           # Core business types
 │   ├── engine/           # Simulation and projection logic
 │   ├── plugins/          # Plugin protocol and registry
+│   ├── transactions/     # Actual transaction loading/import
 │   └── i18n/             # Internationalization
 ├── pkg/                   # Public API
 │   └── uyuni/             # Importable library
@@ -60,9 +63,16 @@ uyuni/
 make build
 
 # Run a projection with the example config
-./bin/uyuni-cli run examples/configs/minimal.yaml
+./bin/uyuni-cli run examples/configs/minimal.yaml --output output.csv
 
-# Output will be written to output.csv
+# Explore/edit the config in the TUI
+./bin/uyuni-tui examples/configs/minimal.yaml
+
+# Compare a projection to actual transactions
+./bin/uyuni-cli compare examples/configs/minimal.yaml examples/transactions.yaml
+
+# See all commands
+./bin/uyuni-cli help
 ```
 
 ## Design Philosophy
@@ -90,6 +100,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for details.
 The YAML configuration spec is documented in:
 - [examples/configs/minimal.yaml](examples/configs/minimal.yaml) - Minimal example
 - [examples/configs/comprehensive.yaml](examples/configs/comprehensive.yaml) - Comprehensive example
+- [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md) - Transaction log format for actuals
 
 ## Contributing
 
@@ -97,7 +108,7 @@ This is primarily a learning project for Go, but ideas and feedback are welcome!
 
 ## License
 
-MIT (to be added)
+MIT. A license file still needs to be added to the repository.
 
 ## Acknowledgments
 

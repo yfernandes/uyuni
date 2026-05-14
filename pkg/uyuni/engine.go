@@ -73,6 +73,27 @@ func (e *Engine) LoadAndRun(ctx context.Context, configPath string) (*Projection
 	return transformResult(result), nil
 }
 
+// RunFromConfig compiles and runs a projection from an already-loaded config.
+// Intended for callers (e.g. the TUI) that hold a live *config.Config in memory
+// and need to re-project after an in-memory edit without re-reading from disk.
+func (e *Engine) RunFromConfig(ctx context.Context, cfg *config.Config) (*ProjectionResult, error) {
+	if err := e.loader.Validate(cfg); err != nil {
+		return nil, fmt.Errorf("config validation failed: %w", err)
+	}
+
+	model, err := e.compiler.Compile(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile domain model: %w", err)
+	}
+
+	result, err := e.engine.Run(ctx, model)
+	if err != nil {
+		return nil, fmt.Errorf("simulation failed: %w", err)
+	}
+
+	return transformResult(result), nil
+}
+
 // LoadAndRunFromReader loads a config from an io.Reader and runs the projection
 func (e *Engine) LoadAndRunFromReader(ctx context.Context, reader interface{ Read([]byte) (int, error) }) (*ProjectionResult, error) {
 	// 1. Load config from reader

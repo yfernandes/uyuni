@@ -109,6 +109,14 @@ Provides exchange rate data.
 
 Provides localized strings.
 
+### tax_calculation
+
+Delegates tax calculation for an income cashflow to a plugin.
+
+**Method**: `CalculateTax`
+
+The engine sends the income amount in the base currency, annual revenue context, and an opaque `params` map from the config. See `plugins/tax-br-pj` for the current first-party implementation.
+
 ### storage (future)
 
 Provides persistence.
@@ -280,4 +288,8 @@ But v0.1 keeps it simple: stdin/stdout + JSON.
 
 ## Questions?
 
-See the [example plugins](../examples/plugins/) directory for more examples.
+See the first-party plugin directories for more examples:
+
+- [`plugins/fx-awesomeapi`](../plugins/fx-awesomeapi/) - FX rates from AwesomeAPI
+- [`plugins/fx-static`](../plugins/fx-static/) - Static FX reference plugin
+- [`plugins/tax-br-pj`](../plugins/tax-br-pj/) - Brazilian PJ/Simples Nacional tax plugin

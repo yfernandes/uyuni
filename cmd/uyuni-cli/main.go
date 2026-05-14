@@ -186,9 +186,15 @@ func cmdRun(args []string) {
 		taxProviders[client.ID()] = plugins.NewTaxPluginProvider(client)
 	}
 
+	// Pick first registered FX plugin (if any), fall back to static rates from config.
+	var fxPluginClient *plugins.Client
+	if fxClients := registry.GetByCapability("fx_rates"); len(fxClients) > 0 {
+		fxPluginClient = fxClients[0]
+	}
+
 	// 4. Initialize Engine
 	eng := engine.NewEngine(engine.Dependencies{
-		FXProvider:   &StaticFXProvider{},
+		FXProvider:   plugins.NewFXProvider(cfg.General.FX, fxPluginClient),
 		TaxProviders: taxProviders,
 	})
 
@@ -445,7 +451,7 @@ func cmdCompare(args []string) {
 		os.Exit(1)
 	}
 
-	eng := engine.NewEngine(engine.Dependencies{FXProvider: &StaticFXProvider{}})
+	eng := engine.NewEngine(engine.Dependencies{FXProvider: plugins.NewFXProvider(cfg.General.FX, nil)})
 	result, err := eng.Run(context.Background(), model)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
@@ -509,7 +515,7 @@ func cmdVariance(args []string) {
 		os.Exit(1)
 	}
 
-	eng := engine.NewEngine(engine.Dependencies{FXProvider: &StaticFXProvider{}})
+	eng := engine.NewEngine(engine.Dependencies{FXProvider: plugins.NewFXProvider(cfg.General.FX, nil)})
 	result, err := eng.Run(context.Background(), model)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
@@ -570,7 +576,7 @@ func cmdSafeToSpend(args []string) {
 		os.Exit(1)
 	}
 
-	eng := engine.NewEngine(engine.Dependencies{FXProvider: &StaticFXProvider{}})
+	eng := engine.NewEngine(engine.Dependencies{FXProvider: plugins.NewFXProvider(cfg.General.FX, nil)})
 	result, err := eng.Run(context.Background(), model)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
@@ -642,14 +648,6 @@ func generateCSV(result *engine.ProjectionResult) string {
 	}
 
 	return sb.String()
-}
-
-// StaticFXProvider is a simple placeholder implementation
-type StaticFXProvider struct{}
-
-func (p *StaticFXProvider) GetRates(ctx context.Context, base string, symbols []string, atMonth string) (map[string]float64, error) {
-	// For MVP, we can return empty map or 1:1 rates
-	return map[string]float64{}, nil
 }
 
 func cmdVersion() {

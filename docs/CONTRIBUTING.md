@@ -15,7 +15,7 @@ Uyuni is primarily a **learning project** for Go, but we welcome:
 
 ### Prerequisites
 
-- Go 1.23 or later
+- Go 1.25 or later
 - Make (optional, for convenience)
 
 ### Getting Started
@@ -109,23 +109,22 @@ func TestCompilePurchases(t *testing.T) {
 
 ### High Priority
 
-- [ ] Implement core engine simulation
-- [ ] Implement config loader and validation
-- [ ] Implement domain model compiler
-- [ ] Add comprehensive tests
+- [ ] Add regression tests around projection, transaction, and TUI edge cases
+- [ ] Improve docs and examples as behavior evolves
+- [ ] Tighten public API boundaries in `pkg/uyuni`
+- [ ] Fix known gaps where CLI commands bypass plugin-backed providers
 
 ### Medium Priority
 
-- [ ] Plugin system implementation
+- [ ] Additional first-party plugins
 - [ ] i18n improvements
-- [ ] CLI command structure
-- [ ] Documentation examples
+- [ ] CLI report polish
+- [ ] TUI workflow polish
 
 ### Future
 
-- [ ] Bubble Tea TUI
 - [ ] Web UI
-- [ ] Additional plugins
+- [ ] Bank import/sync integrations
 - [ ] Performance optimization
 
 ## Questions?
@@ -138,4 +137,4 @@ Feel free to:
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the project's MIT license (to be added).
+By contributing, you agree that your contributions will be licensed under the project's MIT license. A root license file still needs to be added.

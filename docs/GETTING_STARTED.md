@@ -1,151 +1,130 @@
 # Getting Started with Uyuni
 
-This guide will help you get started with Uyuni development.
+This guide helps you build, run, and navigate the current Uyuni codebase.
 
 ## Prerequisites
 
-- Go 1.21 or later
-- Basic understanding of YAML
-- (Optional) `make` for convenience commands
+- Go 1.25 or later
+- Basic YAML familiarity
+- Optional: `make` for convenience targets
 
-## Installation
-
-### From Source
+## Build
 
 ```bash
-# Clone the repository
-git clone https://github.com/yagofernandes/uyuni.git
-cd uyuni
-
-# Install dependencies
 go mod download
-
-# Build the CLI
 make build
-# or
-go build -o bin/uyuni-cli ./cmd/uyuni-cli
+```
 
-# Run the CLI
-./bin/uyuni-cli
+This builds:
+
+- `bin/uyuni-cli` - command-line projection and transaction tool
+- `bin/uyuni-tui` - Bubble Tea terminal UI for exploring and editing configs
+
+Without `make`:
+
+```bash
+go build -o bin/uyuni-cli ./cmd/uyuni-cli
+go build -o bin/uyuni-tui ./cmd/uyuni-tui
+```
+
+## Run The CLI
+
+Validate a config:
+
+```bash
+./bin/uyuni-cli validate examples/configs/minimal.yaml
+```
+
+Run a projection:
+
+```bash
+./bin/uyuni-cli run examples/configs/minimal.yaml --output output.csv
+```
+
+Print CSV to stdout:
+
+```bash
+./bin/uyuni-cli run examples/configs/minimal.yaml --output -
+```
+
+Work with actual transactions:
+
+```bash
+./bin/uyuni-cli tx summary examples/transactions.yaml
+./bin/uyuni-cli compare examples/configs/minimal.yaml examples/transactions.yaml
+./bin/uyuni-cli variance examples/configs/minimal.yaml examples/transactions.yaml
+./bin/uyuni-cli safe-to-spend examples/configs/minimal.yaml examples/transactions.yaml
+```
+
+See the full command list:
+
+```bash
+./bin/uyuni-cli help
+```
+
+## Run The TUI
+
+```bash
+./bin/uyuni-tui examples/configs/minimal.yaml
+```
+
+Enable debug logging when needed:
+
+```bash
+./bin/uyuni-tui -debug=debug.log examples/configs/minimal.yaml
 ```
 
 ## Project Status
 
-🚧 **Currently in scaffolding phase** - The project structure is complete, but core functionality is not yet implemented.
+Uyuni is a functional MVP, not a scaffold. The current implementation includes:
 
-### What's Complete
+- YAML config loading and validation
+- Domain compilation from config into flattened cashflows and purchases
+- Month-by-month deterministic simulation
+- Priority-based purchase scheduling
+- Debt repayment and forced investments
+- Simple and plugin-backed tax calculation
+- Static and plugin-backed FX rates
+- CLI projection, validation, formatting, transaction, comparison, variance, and safe-to-spend commands
+- Bubble Tea TUI with config screens and editing modals
+- First-party FX and tax plugins
 
-✅ Project structure
-✅ Go module setup
-✅ Package organization
-✅ Test file scaffolding
-✅ Documentation
-✅ Example configurations
-✅ i18n infrastructure
+Some docs in this repository are design notes or implementation-history notes. Treat `README.md`, `CONTEXT.md`, this guide, ADRs, examples, and tests as the best current orientation set.
 
-### What's Next
+## Directory Tour
 
-The following components need implementation (in priority order):
-
-1. **Config Loader** (`internal/config/loader.go`)
-   - YAML parsing
-   - Validation logic
-   - Error reporting
-
-2. **Domain Compiler** (`internal/domain/compile.go`)
-   - Date parsing (YYYY-MM → time.Time)
-   - Tree flattening (expenses, purchases)
-   - Priority resolution
-   - Reference resolution
-
-3. **Engine Core** (`internal/engine/simulate.go`)
-   - Month-by-month simulation
-   - Cashflow evaluation
-   - Balance tracking
-
-4. **Purchase Planner** (`internal/engine/purchases.go`)
-   - Priority sorting
-   - Free cash calculation
-   - Purchase scheduling
-
-5. **CLI Commands** (`cmd/uyuni-cli/main.go`)
-   - `run` command
-   - `validate` command
-   - Output formatting
-
-## Quick Tour
-
-### Directory Structure
-
-```
+```text
 uyuni/
-├── cmd/                    # Application entry points
-│   ├── uyuni-cli/       # CLI tool (main.go)
-│   └── uyuni-tui/       # TUI (future)
-├── internal/              # Private implementation
-│   ├── config/           # YAML loading (loader.go, schema.go)
-│   ├── domain/           # Domain model (model.go, compile.go)
-│   ├── engine/           # Simulation (simulate.go, purchases.go)
-│   ├── plugins/          # Plugin system
-│   └── i18n/             # Internationalization
-├── pkg/uyuni/          # Public API
-├── examples/configs/     # Example YAML files
-├── locales/              # Translation files
-└── docs/                 # Documentation
+├── cmd/
+│   ├── uyuni-cli/         # CLI entry point and reports
+│   └── uyuni-tui/         # Bubble Tea TUI
+├── internal/
+│   ├── config/            # YAML schema, loader, validation, writer
+│   ├── domain/            # Config-to-model compiler
+│   ├── engine/            # Pure simulation and purchase scheduling
+│   ├── i18n/              # Translation catalog and formatting helpers
+│   ├── plugins/           # Subprocess plugin protocol and adapters
+│   └── transactions/      # Actual transaction loading/import
+├── pkg/uyuni/             # Public-ish pipeline API and analysis helpers
+├── plugins/               # First-party plugin binaries
+├── examples/              # Example configs and transactions
+└── docs/                  # Architecture, workflow, and design docs
 ```
 
-### Key Files
+## Important Files
 
-- `src/spec.yaml` - Full YAML specification
-- `src/example.yaml` - Real-world example configuration
-- `examples/configs/minimal.yaml` - Minimal working example
-- `docs/ARCHITECTURE.md` - Architecture overview
-- `docs/PLUGIN_GUIDE.md` - Plugin development guide
+- `CONTEXT.md` - domain glossary and shared project language
+- `README.md` - project overview and quick start
+- `docs/ARCHITECTURE.md` - layered architecture and data flow
+- `docs/PLUGIN_GUIDE.md` - plugin protocol and examples
+- `docs/TRANSACTIONS.md` - actual transaction format
+- `examples/configs/minimal.yaml` - smallest working config
+- `examples/configs/comprehensive.yaml` - broader config example
+- `examples/transactions.yaml` - sample transaction history
 
-## Development Workflow
+## Configuration Shape
 
-### 1. Make Changes
-
-Edit the relevant Go files. Remember:
-- `internal/` - Private, can change freely
-- `pkg/` - Public API, maintain backward compatibility
-
-### 2. Run Tests
-
-```bash
-make test
-# or
-go test ./...
-
-# With coverage
-make coverage
-```
-
-### 3. Format Code
-
-```bash
-make fmt
-# or
-go fmt ./...
-```
-
-### 4. Build
-
-```bash
-make build
-# or
-go build ./cmd/uyuni-cli
-```
-
-### 5. Run
-
-```bash
-./bin/uyuni-cli run examples/configs/minimal.yaml
-```
-
-## Understanding the Spec
-
-Uyuni uses a declarative YAML configuration. Here's a minimal example:
+Uyuni uses a declarative YAML config. A minimal shape looks like:
 
 ```yaml
 version: "0.1"
@@ -177,162 +156,36 @@ income:
 expenses:
   rent:
     cost: 1500.0
+    account: "checking"
+
+purchases:
+  defaults:
+    frequency:
+      kind: "once"
+    priority:
+      level: 1
+      mode: "absolute"
+    priority_order: "asc"
 ```
 
-See `src/spec.yaml` for the complete specification.
+Use the example configs as the living reference for the supported YAML surface.
 
-## Implementation Guide
+## Development Workflow
 
-### Starting with Config Loader
+1. Make the code or doc change.
+2. Run `gofmt` for Go changes: `make fmt`.
+3. Run tests: `make test` or `go test ./...`.
+4. Build both binaries: `make build`.
+5. For CLI behavior, run against `examples/configs/minimal.yaml`.
+6. For TUI behavior, run `./bin/uyuni-tui examples/configs/minimal.yaml`.
 
-1. Open `internal/config/loader.go`
-2. Implement `Load()` method:
-   - Use `os.ReadFile()` to read YAML
-   - Use `yaml.Unmarshal()` to parse
-   - Return `*Config` struct
+## Architecture In One Breath
 
-3. Implement `Validate()` method:
-   - Check required fields
-   - Validate date formats
-   - Validate references
-
-Example:
-```go
-func (l *Loader) Load(ctx context.Context, path string) (*Config, error) {
-    data, err := os.ReadFile(path)
-    if err != nil {
-        return nil, fmt.Errorf("failed to read config: %w", err)
-    }
-
-    var cfg Config
-    if err := yaml.Unmarshal(data, &cfg); err != nil {
-        return nil, fmt.Errorf("failed to parse YAML: %w", err)
-    }
-
-    if err := l.Validate(&cfg); err != nil {
-        return nil, err
-    }
-
-    return &cfg, nil
-}
-```
-
-### Then Domain Compiler
-
-1. Open `internal/domain/compile.go`
-2. Implement `Compile()` method
-3. Implement helper functions:
-   - `parseMonth()` - "2025-01" → time.Time
-   - `flattenExpenses()` - tree → list
-   - `flattenPurchases()` - tree → list with priorities
-
-### Then Engine
-
-1. Open `internal/engine/simulate.go`
-2. Implement `Run()` method
-3. For each month:
-   - Evaluate cashflows
-   - Update balances
-   - Track results
-
-## Testing Your Changes
-
-### Unit Tests
-
-```go
-func TestLoaderLoad(t *testing.T) {
-    loader := NewLoader()
-    cfg, err := loader.Load(context.Background(), "testdata/valid.yaml")
-
-    if err != nil {
-        t.Fatalf("unexpected error: %v", err)
-    }
-
-    if cfg.General.BaseCurrency != "BRL" {
-        t.Errorf("expected BRL, got %s", cfg.General.BaseCurrency)
-    }
-}
-```
-
-### Integration Tests
-
-```go
-func TestEndToEnd(t *testing.T) {
-    engine := uyuni.NewEngine(uyuni.EngineOptions{})
-    result, err := engine.LoadAndRun(context.Background(), "testdata/minimal.yaml")
-
-    if err != nil {
-        t.Fatalf("unexpected error: %v", err)
-    }
-
-    if len(result.Months) == 0 {
-        t.Error("expected at least one month result")
-    }
-}
-```
-
-## Tips for Go Beginners
-
-### Error Handling
-
-Always check errors:
-```go
-result, err := someFunction()
-if err != nil {
-    return fmt.Errorf("context about what failed: %w", err)
-}
-```
-
-### Pointer vs Value
-
-- Use pointers for:
-  - Large structs
-  - Optional fields
-  - Mutating methods
-- Use values for:
-  - Small structs
-  - Immutable types
-  - When copy semantics are desired
-
-### Interface Design
-
-Keep interfaces small:
-```go
-// Good - single responsibility
-type FXProvider interface {
-    GetRates(ctx context.Context, ...) (map[string]float64, error)
-}
-
-// Bad - too many methods
-type Provider interface {
-    GetRates(...)
-    GetHistoricalRates(...)
-    Subscribe(...)
-    Unsubscribe(...)
-}
-```
-
-## Next Steps
-
-1. Read [ARCHITECTURE.md](ARCHITECTURE.md) to understand the design
-2. Pick an area to work on (see "What's Next" above)
-3. Write tests first (TDD approach)
-4. Implement the functionality
-5. Run tests and verify
-6. Submit a PR!
-
-## Getting Help
-
-- Check the [CONTRIBUTING.md](CONTRIBUTING.md) guide
-- Read the [spec.yaml](../src/spec.yaml) for YAML structure
-- Look at [example.yaml](../src/example.yaml) for real-world usage
-- Open an issue for questions
+Uyuni keeps I/O at the edges. The config layer loads YAML DTOs, the domain layer compiles those DTOs into a flattened model, and the engine simulates that model using injected interfaces for outside-world dependencies like FX and tax providers. CLI, TUI, and plugins handle files, terminal UI, subprocesses, and network-backed behavior.
 
 ## Resources
 
 - [Effective Go](https://golang.org/doc/effective_go.html)
 - [Go by Example](https://gobyexample.com/)
 - [YAML v3 docs](https://pkg.go.dev/gopkg.in/yaml.v3)
-- [Bubble Tea](https://github.com/charmbracelet/bubbletea) (for TUI later)
-
-Happy coding! 🎉
+- [Bubble Tea](https://github.com/charmbracelet/bubbletea)

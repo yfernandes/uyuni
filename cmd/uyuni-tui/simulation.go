@@ -6,78 +6,18 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/yfernandes/uyuni/internal/config"
-	"github.com/yfernandes/uyuni/internal/domain"
-	"github.com/yfernandes/uyuni/internal/engine"
 	"github.com/yfernandes/uyuni/pkg/uyuni"
 )
 
-// runSimulation runs the full simulation pipeline asynchronously
-// Returns a tea.Cmd that will send either ProjectionLoadedMsg or ErrorMsg
+// runSimulation runs the full simulation pipeline asynchronously.
+// Returns a tea.Cmd that sends ProjectionLoadedMsg or ErrorMsg.
 func runSimulation(cfg *config.Config) tea.Cmd {
+	eng := uyuni.NewEngine(uyuni.EngineOptions{})
 	return func() tea.Msg {
-		// 1. Compile domain model
-		compiler := domain.NewCompiler()
-		model, err := compiler.Compile(cfg)
-		if err != nil {
-			return ErrorMsg{Err: fmt.Errorf("compilation failed: %w", err)}
-		}
-
-		// 2. Run simulation
-		eng := engine.NewEngine(engine.Dependencies{})
-		result, err := eng.Run(context.Background(), model)
+		result, err := eng.RunFromConfig(context.Background(), cfg)
 		if err != nil {
 			return ErrorMsg{Err: fmt.Errorf("simulation failed: %w", err)}
 		}
-
-		// 3. Transform to public API types
-		return ProjectionLoadedMsg{Result: transformResult(result)}
-	}
-}
-
-// transformResult converts internal engine result to yamlang types
-// This mirrors the logic in pkg/uyuni/engine.go
-func transformResult(internal *engine.ProjectionResult) *uyuni.ProjectionResult {
-	// Transform months
-	months := make([]*uyuni.MonthResult, len(internal.Months))
-	for i, m := range internal.Months {
-		months[i] = &uyuni.MonthResult{
-			Month:       m.Month,
-			Income:      m.Income,
-			Expenses:    m.Expenses,
-			Debts:       m.Debts,
-			Investments: m.Investments,
-			NetCashflow: m.NetCashflow,
-			Balances:    m.Balances,
-		}
-	}
-
-	// Transform purchases
-	purchases := make([]*uyuni.ScheduledPurchase, len(internal.ScheduledPurchases))
-	for i, p := range internal.ScheduledPurchases {
-		purchases[i] = &uyuni.ScheduledPurchase{
-			ID:          p.PurchaseID,
-			Label:       p.Label,
-			Cost:        p.Cost,
-			Priority:    p.Priority,
-			ScheduledAt: p.ScheduledAt,
-			Reason:      p.Reason,
-		}
-	}
-
-	// Build summary
-	summary := uyuni.Summary{
-		TotalIncome:           internal.Summary.TotalIncome,
-		TotalExpenses:         internal.Summary.TotalExpenses,
-		TotalDebts:            internal.Summary.TotalDebts,
-		TotalInvestments:      internal.Summary.TotalInvestments,
-		FinalBalances:         internal.Summary.FinalBalances,
-		PurchasesAffordable:   internal.Summary.PurchasesAffordable,
-		PurchasesUnaffordable: internal.Summary.PurchasesUnaffordable,
-	}
-
-	return &uyuni.ProjectionResult{
-		Months:             months,
-		ScheduledPurchases: purchases,
-		Summary:            summary,
+		return ProjectionLoadedMsg{Result: result}
 	}
 }

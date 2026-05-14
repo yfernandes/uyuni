@@ -1,7 +1,7 @@
 # Purchase Edit Modal Feature
 
 ## Overview
-Added a modal dialog for editing purchase properties in the TUI when viewing the Purchases screen.
+Added modal dialogs for creating and editing purchase properties in the TUI config purchases screen.
 
 ## Usage
 1. Navigate to the Purchases screen (Tab key)
@@ -47,7 +47,7 @@ Added a modal dialog for editing purchase properties in the TUI when viewing the
   - `renderPurchaseModal()` - Renders modal overlay with dimmed background
   - Updated footer hints to show "e: edit" option
 
-- `cmd/uyuni-tui/screens/purchases.go` - Purchase selection:
+- `cmd/uyuni-tui/screens/config_purchases.go` - Purchase selection:
   - `GetSelectedPurchase()` - Returns currently selected purchase
 
 ## Validation Rules
@@ -56,19 +56,14 @@ Added a modal dialog for editing purchase properties in the TUI when viewing the
 - **Priority**: Must be a non-negative integer (≥ 0)
 
 ## Known Limitations
-1. **Config Persistence**: Currently updates in-memory projection data only. Changes are not persisted back to the YAML config file. This requires implementing YAML tree navigation and updating.
+1. **Limited Fields**: The legacy purchase modal edits label, cost, and priority. The config purchase modal supports persisted config edits, but not every advanced purchase field has first-class editing UX.
 
-2. **Limited Fields**: Only edits label, cost, and priority. Other purchase properties (ID, payment method, installments, schedules) are not editable through the modal.
-
-3. **No Undo**: Once saved, changes trigger immediate re-simulation. No undo functionality.
+2. **No Undo**: Once saved, changes update the YAML file and trigger re-simulation. There is no undo functionality.
 
 ## Future Enhancements
-- Persist changes back to YAML config file
 - Add more editable fields (payment method, installments, etc.)
 - Add confirmation dialog for destructive changes
 - Implement undo/redo functionality
-- Allow creating new purchases through modal
-- Allow deleting purchases
 
 ## Testing
 All component tests pass:

@@ -15,7 +15,7 @@ The projection engine works with **planned/projected** cashflows. But to truly u
 
 ```
 ┌─────────────────┐         ┌──────────────────┐
-│  config.yaml    │         │ transactions.log │
+│  config.yaml    │         │ transactions.yaml│
 │  (THE PLAN)     │         │  (THE REALITY)   │
 ├─────────────────┤         ├──────────────────┤
 │ - Projected     │         │ - Actual money   │
@@ -36,52 +36,48 @@ The projection engine works with **planned/projected** cashflows. But to truly u
 
 ## Transaction Log Format
 
-### Option 1: YAML (Human-Readable)
+### Option 1: YAML (Human-Readable, Current)
 
 ```yaml
 # transactions.yaml
-version: "0.1"
+- id: "txn-001"
+  date: "2025-09-05"
+  from: "checking"              # Account money left
+  to: "expenses.groceries"      # Where it went (category path)
+  amount: 127.32
+  currency: "BRL"
 
-transactions:
-  - id: "txn-001"
-    date: "2025-09-05"
-    from: "checking"              # Account money left
-    to: "expenses.groceries"      # Where it went (category path)
-    amount: 127.32
-    currency: "BRL"
+  # Optional: Link to config
+  linked_to:
+    type: "expense"             # expense | income | purchase | transfer | unplanned
+    path: "expenses.groceries.basic_food"
 
-    # Optional: Link to config
-    linked_to:
-      type: "expense"             # expense | income | purchase
-      path: "expenses.groceries.basic_food"
+  # Optional: Metadata
+  description: "Supermarket - Weekly shopping"
+  tags: ["food", "essential"]
 
-    # Optional: Metadata
-    description: "Supermarket - Weekly shopping"
-    receipt_url: "https://storage/receipts/2025-09-05.pdf"
-    tags: ["food", "essential"]
+- id: "txn-002"
+  date: "2025-09-01"
+  from: "external"              # Special: money from outside
+  to: "checking"
+  amount: 5000.00
+  currency: "BRL"
+  linked_to:
+    type: "income"
+    path: "income.salary"
+  description: "Monthly salary"
 
-  - id: "txn-002"
-    date: "2025-09-01"
-    from: "external"              # Special: money from outside
-    to: "checking"
-    amount: 5000.00
-    currency: "BRL"
-    linked_to:
-      type: "income"
-      path: "income.salary"
-    description: "Monthly salary"
-
-  - id: "txn-003"
-    date: "2025-09-10"
-    from: "checking"
-    to: "purchases.laptop"        # Link to purchase
-    amount: 500.00                # Down payment
-    currency: "BRL"
-    linked_to:
-      type: "purchase"
-      path: "purchases.tech.work_essentials.laptop"
-      installment: 0              # 0 = down payment, 1-12 = installment number
-    description: "Laptop down payment"
+- id: "txn-003"
+  date: "2025-09-10"
+  from: "checking"
+  to: "purchases.laptop"        # Link to purchase
+  amount: 500.00                # Down payment
+  currency: "BRL"
+  linked_to:
+    type: "purchase"
+    path: "purchases.tech.work_essentials.laptop"
+    installment: 0              # 0 = down payment, 1-N = installment number
+  description: "Laptop down payment"
 ```
 
 ### Option 2: CSV (Machine-Readable)
@@ -102,7 +98,7 @@ txn-003,2025-09-10,checking,purchases.laptop,500.00,BRL,purchase,purchases.tech.
 2025-09-10 checking -> purchases.laptop 500.00 BRL # Laptop down payment (0/12)
 ```
 
-## Recommended: YAML for MVP
+## Recommended: YAML Source Of Truth
 
 **Why YAML:**
 
@@ -119,7 +115,7 @@ txn-003,2025-09-10,checking,purchases.laptop,500.00,BRL,purchase,purchases.tech.
 - Large volume (1000s of transactions)
 - Machine processing
 
-**Recommendation**: Use YAML for MVP, provide CSV export later.
+**Recommendation**: Use YAML as the source of truth. CSV import is available through `uyuni-cli tx import`.
 
 ## Schema Definition
 
@@ -143,7 +139,6 @@ transaction:
 
   # Optional: Metadata
   description: <string>
-  receipt_url: <url>
   tags: [<string>, ...]
   notes: <string>
 
@@ -196,74 +191,76 @@ Benefits:
 
 ```yaml
 # september-2025.yaml (or in all-transactions.yaml)
-version: "0.1"
+# Income
+- id: "25-09-01-001-salary"
+  date: "2025-09-01"
+  from: "external"
+  to: "checking"
+  amount: 5000.00
+  currency: "BRL"
+  linked_to:
+    type: "income"
+    path: "income.salary"
+  description: "September salary"
 
-transactions:
-  # Income
-  - id: "25-09-01-001-salary"
-    date: "2025-09-01"
-    from: "external"
-    to: "checking"
-    amount: 5000.00
-    linked_to:
-      type: "income"
-      path: "income.salary"
-    description: "September salary"
+# Recurring expenses
+- id: "25-09-05-002-groceries"
+  date: "2025-09-05"
+  from: "checking"
+  to: "expenses.groceries"
+  amount: 412.50
+  currency: "BRL"
+  linked_to:
+    type: "expense"
+    path: "expenses.groceries.basic_food"
+  description: "Weekly groceries"
+  tags: ["essential", "food"]
 
-  # Recurring expenses
-  - id: "25-09-05-002-groceries"
-    date: "2025-09-05"
-    from: "checking"
-    to: "expenses.groceries"
-    amount: 412.50
-    linked_to:
-      type: "expense"
-      path: "expenses.groceries.basic_food"
-    description: "Weekly groceries"
-    tags: ["essential", "food"]
+- id: "25-09-10-003-medicine"
+  date: "2025-09-10"
+  from: "checking"
+  to: "expenses.health.medicine"
+  amount: 303.50
+  currency: "BRL"
+  linked_to:
+    type: "expense"
+    path: "expenses.health.medicine.medication_a"
+  description: "Pharmacy - monthly meds"
 
-  - id: "25-09-10-003-medicine"
-    date: "2025-09-10"
-    from: "checking"
-    to: "expenses.health.medicine"
-    amount: 303.50
-    linked_to:
-      type: "expense"
-      path: "expenses.health.medicine.medication_a"
-    description: "Pharmacy - monthly meds"
+# Purchase down payment
+- id: "25-09-15-004-laptop-down"
+  date: "2025-09-15"
+  from: "checking"
+  to: "purchases.laptop"
+  amount: 500.00
+  currency: "BRL"
+  linked_to:
+    type: "purchase"
+    path: "purchases.tech.work_essentials.laptop"
+    installment: 0
+  description: "Laptop down payment"
 
-  # Purchase down payment
-  - id: "25-09-15-004-laptop-down"
-    date: "2025-09-15"
-    from: "checking"
-    to: "purchases.laptop"
-    amount: 500.00
-    linked_to:
-      type: "purchase"
-      path: "purchases.tech.work_essentials.laptop"
-      installment: 0
-    description: "Laptop down payment"
-    receipt_url: "https://store.example.com/receipt/12345"
-
-  # Unplanned expense
-  - id: "25-09-20-005-tire"
-    date: "2025-09-20"
-    from: "checking"
-    to: "expenses.vehicle"
-    amount: 450.00
-    linked_to:
-      type: "unplanned"
-    description: "Emergency tire replacement"
-    notes: "Not in budget - unexpected expense"
-    tags: ["emergency", "vehicle"]
+# Unplanned expense
+- id: "25-09-20-005-tire"
+  date: "2025-09-20"
+  from: "checking"
+  to: "expenses.vehicle"
+  amount: 450.00
+  currency: "BRL"
+  linked_to:
+    type: "unplanned"
+    path: "expenses.vehicle"
+  description: "Emergency tire replacement"
+  notes: "Not in budget - unexpected expense"
+  tags: ["emergency", "vehicle"]
 ```
 
 ## Integration with Engine
 
-### Phase 1: Manual Entry (MVP)
+### Phase 1: Manual Entry
 
 1. User manually records transactions in YAML
-2. Engine can optionally load transaction log
+2. CLI loads transaction history
 3. Compare actual vs projected
 4. Show variance report
 
@@ -273,7 +270,7 @@ uyuni-cli compare config.yaml transactions.yaml
 
 ### Phase 2: Import
 
-- Import from CSV (bank exports)
+- Import from CSV (implemented)
 - Auto-categorize based on patterns
 - Suggest config links
 
@@ -313,24 +310,24 @@ my-finances/
 
 **Future**: Add `uyuni-cli tx split` command to auto-split by month.
 
-## MVP Implementation Plan
+## Implementation Status
 
-### v0.1 - Basic Support
+### Implemented
 
-- [ ] Define transaction schema (YAML)
-- [ ] Create transaction loader (`internal/transactions/`)
-- [ ] Simple comparison: projected vs actual per month
-- [ ] Show variance report (CLI output)
+- [x] Define transaction schema (YAML)
+- [x] Create transaction loader (`internal/transactions/`)
+- [x] CSV import loader
+- [x] Summary command: `uyuni-cli tx summary <transactions.yaml>`
+- [x] Interactive add command: `uyuni-cli tx add <transactions.yaml>`
+- [x] Simple comparison: projected vs actual per month
+- [x] Variance report by category
+- [x] Safe-to-spend report
 
-### v0.2 - Better Integration
+### Still Future
 
 - [ ] Auto-suggest category from description
-- [ ] CSV import/export
+- [ ] CSV export
 - [ ] Reconciliation marking
-- [ ] Summary statistics
-
-### v1.0 - Full Features
-
 - [ ] Bank statement import
 - [ ] Pattern learning
 - [ ] Budget alerts
@@ -358,12 +355,7 @@ my-finances/
 
 ```bash
 # Add transaction manually
-uyuni-cli tx add \
-  --date 2025-09-15 \
-  --from checking \
-  --to expenses.groceries \
-  --amount 127.32 \
-  --description "Supermarket"
+uyuni-cli tx add transactions.yaml
 
 # Import from CSV
 uyuni-cli tx import bank-export.csv
@@ -372,7 +364,7 @@ uyuni-cli tx import bank-export.csv
 uyuni-cli compare config.yaml transactions/2025/09-september.yaml
 
 # Show month summary
-uyuni-cli tx summary --month 2025-09
+uyuni-cli tx summary transactions.yaml
 ```
 
 ## Domain Model (Preview)
@@ -425,9 +417,8 @@ const (
 
 ## Next Steps
 
-1. **For now**: Just document the format (✅ done)
-2. **MVP**: Add transaction loader and basic comparison
-3. **Later**: CSV import, bank sync, auto-categorization
+1. **Current**: YAML loader, CSV import, summary, comparison, variance, safe-to-spend, and interactive add are implemented.
+2. **Later**: CSV export, bank sync, auto-categorization, reconciliation, and schema migrations.
 
 ---
 

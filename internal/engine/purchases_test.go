@@ -50,25 +50,18 @@ func TestSortPurchasesByPriorityDesc(t *testing.T) {
 }
 
 func TestSchedulePurchases(t *testing.T) {
-	engine := &Engine{}
-	
-	// Setup 3 months of history
-	// Month 0: Balance 100
-	// Month 1: Balance 200 (accumulated)
-	// Month 2: Balance 300 (accumulated)
 	months := []*MonthResult{
 		{Index: 0, Balances: map[string]float64{"acc1": 100}},
 		{Index: 1, Balances: map[string]float64{"acc1": 200}},
 		{Index: 2, Balances: map[string]float64{"acc1": 300}},
 	}
-	finalBalances := map[string]float64{"acc1": 300}
 
 	// Purchase costs 150, should be scheduled in Month 1
 	purchases := []*domain.Purchase{
 		{ID: "p1", Label: "Phone", Cost: 150, Account: "acc1", EffectivePriority: 1},
 	}
 
-	scheduled := engine.schedulePurchases(purchases, months, finalBalances, "asc")
+	scheduled := schedulePurchases(purchases, months, "asc")
 
 	if len(scheduled) != 1 {
 		t.Fatalf("Expected 1 scheduled purchase, got %d", len(scheduled))
@@ -85,20 +78,17 @@ func TestSchedulePurchases(t *testing.T) {
 }
 
 func TestPurchaseSchedulingWithInsufficientFunds(t *testing.T) {
-	engine := &Engine{}
-
 	months := []*MonthResult{
 		{Index: 0, Balances: map[string]float64{"acc1": 50}},
 		{Index: 1, Balances: map[string]float64{"acc1": 50}},
 	}
-	finalBalances := map[string]float64{"acc1": 50}
 
 	// Purchase costs 100, never enough money
 	purchases := []*domain.Purchase{
 		{ID: "p1", Label: "Car", Cost: 100, Account: "acc1", EffectivePriority: 1},
 	}
 
-	scheduled := engine.schedulePurchases(purchases, months, finalBalances, "asc")
+	scheduled := schedulePurchases(purchases, months, "asc")
 
 	if len(scheduled) != 1 {
 		t.Fatalf("Expected 1 scheduled purchase result, got %d", len(scheduled))
@@ -114,21 +104,11 @@ func TestPurchaseSchedulingWithInsufficientFunds(t *testing.T) {
 }
 
 func TestCalculateFreeCash(t *testing.T) {
-	// This functionality is currently embedded in schedulePurchases
-	// so we'll just test that we can schedule multiple purchases correctly
-	// which implicitly tests the free cash calculation (available cash update)
-	
-	engine := &Engine{}
-
-	// Month 0: 100
-	// Month 1: 200
-	// Month 2: 300
 	months := []*MonthResult{
 		{Index: 0, Balances: map[string]float64{"acc1": 100}},
 		{Index: 1, Balances: map[string]float64{"acc1": 200}},
 		{Index: 2, Balances: map[string]float64{"acc1": 300}},
 	}
-	finalBalances := map[string]float64{"acc1": 300}
 
 	purchases := []*domain.Purchase{
 		{ID: "p1", Cost: 100, Account: "acc1", EffectivePriority: 1}, // Should schedule at Month 0
@@ -140,7 +120,7 @@ func TestCalculateFreeCash(t *testing.T) {
 		return purchases[i].EffectivePriority < purchases[j].EffectivePriority
 	})
 
-	scheduled := engine.schedulePurchases(purchases, months, finalBalances, "asc")
+	scheduled := schedulePurchases(purchases, months, "asc")
 
 	if len(scheduled) != 2 {
 		t.Fatalf("Expected 2 scheduled purchases, got %d", len(scheduled))

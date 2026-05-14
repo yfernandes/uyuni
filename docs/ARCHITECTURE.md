@@ -72,7 +72,7 @@ Uyuni follows a clean, layered architecture with clear separation of concerns:
 **Key Components**:
 
 - `model.go` - Core domain types (Account, Cashflow, Purchase, etc.)
-- `compile.go` - Config → Model compilation
+- `compile.go` and `compile_*.go` - Config → Model compilation
 
 **Key Operations**:
 
@@ -93,7 +93,7 @@ Uyuni follows a clean, layered architecture with clear separation of concerns:
 **Key Components**:
 
 - `simulate.go` - Month-by-month projection
-- `purchases.go` - Purchase scheduling ("when can I buy cool shit?")
+- `simulate.go` purchase helpers - Purchase scheduling ("when can I buy cool shit?")
 
 **Dependencies**:
 
@@ -119,7 +119,7 @@ Uyuni follows a clean, layered architecture with clear separation of concerns:
 
 - Transport: stdin/stdout
 - Format: Line-delimited JSON
-- Capabilities: `fx_rates`, `i18n`, `storage`, etc.
+- Capabilities: `fx_rates`, `tax_calculation`; future capabilities may include `i18n` and `storage`
 
 ### i18n Layer (`internal/i18n`)
 
@@ -158,6 +158,8 @@ Uyuni follows a clean, layered architecture with clear separation of concerns:
 2. **Compile**: `domain.Compiler` transforms → `*domain.Model`
 3. **Simulate**: `engine.Engine` runs projection → `*engine.ProjectionResult`
 4. **Present**: CLI/TUI formats and displays results
+
+Transaction history (`internal/transactions`) is intentionally separate from projections. It loads actual historical movements and powers CLI commands such as `compare`, `variance`, `safe-to-spend`, and `tx`.
 
 ## Design Principles
 
@@ -246,13 +248,15 @@ effectivePriority(node):
 ### Purchase Scheduling
 
 ```
-for each month in projection:
-  free_cash = balance - expenses - debts - safety_margin
+sort purchases by effective priority
 
-  for each purchase in priority order:
-    if free_cash >= purchase.cost:
+for each purchase:
+  for each month in projection:
+    available = shadow_balance_for_purchase_account(month)
+    if available >= purchase.cost:
       schedule purchase here
-      free_cash -= purchase.cost
+      subtract the purchase from this and all later shadow balances
+      break
 ```
 
 ## Plugin Protocol
@@ -302,6 +306,7 @@ for each month in projection:
 
 ## References
 
-- [Spec](../src/spec.yaml) - YAML configuration specification
-- [Example](../src/example.yaml) - Real-world example
-- [Founding Notes](../src/founding-notes.md) - Original design discussion
+- [Minimal config](../examples/configs/minimal.yaml) - Small working example
+- [Comprehensive config](../examples/configs/comprehensive.yaml) - Broader YAML example
+- [Transaction docs](TRANSACTIONS.md) - Actuals format and comparison workflow
+- [Plugin guide](PLUGIN_GUIDE.md) - Plugin protocol and examples

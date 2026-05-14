@@ -8,8 +8,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/yfernandes/uyuni/internal/config"
-	"github.com/yfernandes/uyuni/internal/domain"
-	"github.com/yfernandes/uyuni/internal/engine"
+	"github.com/yfernandes/uyuni/pkg/uyuni"
 )
 
 // Version information (set via ldflags during build)
@@ -57,24 +56,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Compile domain model
-	compiler := domain.NewCompiler()
-	model, err := compiler.Compile(cfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error compiling model: %v\n", err)
-		os.Exit(1)
-	}
-
-	// Run simulation
-	eng := engine.NewEngine(engine.Dependencies{})
-	result, err := eng.Run(context.Background(), model)
+	// Run initial projection via public API
+	eng := uyuni.NewEngine(uyuni.EngineOptions{})
+	projection, err := eng.RunFromConfig(context.Background(), cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
 		os.Exit(1)
 	}
-
-	// Transform result
-	projection := transformResult(result)
 
 	// Create and run the TUI
 	tuiModel := NewModel(configPath, cfg, projection)

@@ -27,6 +27,7 @@ vendor/
 *.swo
 *~
 .worktree/
+.claude/worktrees/
 
 # OS
 .DS_Store
