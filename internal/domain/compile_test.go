@@ -851,6 +851,10 @@ func TestResolveEventMonth(t *testing.T) {
 				Label: "Event with bad month",
 				Month: "2025-13",
 			},
+			"planned_move": {
+				Label:  "Planned move",
+				Status: "planned",
+			},
 		},
 	}
 
@@ -878,6 +882,11 @@ func TestResolveEventMonth(t *testing.T) {
 		{
 			name:    "invalid month in event",
 			eventID: "invalid_month",
+			wantErr: true,
+		},
+		{
+			name:    "planned unscheduled event",
+			eventID: "planned_move",
 			wantErr: true,
 		},
 	}
@@ -1572,6 +1581,44 @@ func TestCompileDebts(t *testing.T) {
 			},
 		},
 		{
+			name: "friendly amount_due debt normalized to pay in full",
+			cfg: &config.Config{
+				General: config.General{StartMonth: "2024-01"},
+				Debts: map[string]config.Debt{
+					"credit_card": {
+						Label:     "Credit Card Debt",
+						Principal: 6260.84,
+						Account:   "checking",
+						Interest:  &config.Interest{Rate: 12, Period: "month", Compounds: "monthly"},
+						Repayment: config.Repayment{
+							Amount:   config.RepaymentAmount{Mode: "fixed", Value: 6260.84},
+							Schedule: config.Schedule{Kind: "once", StartMonth: "2024-05"},
+						},
+					},
+				},
+			},
+			wantCount: 1,
+			checkFn: func(t *testing.T, cashflows []*Cashflow) {
+				cf := cashflows[0]
+				if cf.Amount != 6260.84 {
+					t.Errorf("expected pay-in-full amount 6260.84, got %f", cf.Amount)
+				}
+				if cf.Principal != 6260.84 {
+					t.Errorf("expected principal 6260.84, got %f", cf.Principal)
+				}
+				if cf.Schedule.Kind != ScheduleKindOnce {
+					t.Errorf("expected once schedule, got %s", cf.Schedule.Kind)
+				}
+				if cf.InterestCompounds != "monthly" {
+					t.Errorf("expected monthly compounding to be preserved, got %q", cf.InterestCompounds)
+				}
+				expectedStart := time.Date(2024, 5, 1, 0, 0, 0, 0, time.UTC)
+				if cf.Schedule.StartMonth != expectedStart {
+					t.Errorf("expected start month %v, got %v", expectedStart, cf.Schedule.StartMonth)
+				}
+			},
+		},
+		{
 			name: "multiple debts",
 			cfg: &config.Config{
 				General: config.General{StartMonth: "2024-01"},
@@ -2175,7 +2222,7 @@ func TestCompileSchedule(t *testing.T) {
 			},
 		},
 		{
-			name: "unsupported frequency unit",
+			name: "weekly frequency",
 			cfg: &config.Config{
 				General: config.General{StartMonth: "2024-01"},
 			},
@@ -2186,7 +2233,11 @@ func TestCompileSchedule(t *testing.T) {
 					Every: 1,
 				},
 			},
-			shouldError: true,
+			checkFn: func(t *testing.T, schedule RecurrenceSchedule) {
+				if schedule.Frequency.Unit != FrequencyUnitWeek {
+					t.Errorf("expected week unit, got %s", schedule.Frequency.Unit)
+				}
+			},
 		},
 		{
 			name: "end month is set",

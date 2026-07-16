@@ -403,6 +403,287 @@ $P: 5`,
 	}
 }
 
+func TestProgressiveExpenseAndPurchaseSyntax(t *testing.T) {
+	yamlStr := `version: "0.1"
+general:
+  user: "Test User"
+  base_currency: "BRL"
+  start_month: "2026-01"
+  horizon_months: 12
+accounts:
+  checking:
+    label: "Checking"
+    type: "checking"
+    start_balance: 10000
+events:
+  MovingOutEvent:
+    label: "Moving Out"
+    month: "2026-05"
+income:
+  salary:
+    label: "Salary"
+    kind: "base"
+    account: "checking"
+    amount: 5000
+expenses:
+  household:
+    starts_after: MovingOutEvent
+    rent: 2500
+    personal_hygiene:
+      cost: 100
+      schedule:
+        every: 2 months
+        start: 2026-04
+purchases:
+  base_month: 2026-05
+  clothing:
+    shorts_set: 65.9
+    socks_set: 55
+  new_home:
+    starts_after: MovingOutEvent
+    bedroom:
+      bundle: same_priority
+      bed_frame:
+        cost: 527.12
+        priority: 0
+      mattress:
+        cost: 1499
+        priority: 0
+    pet_setup:
+      bundle: all
+      cat_screens: 600
+      scratching_post:
+        cost: 120
+        priority: 1
+`
+
+	loader := NewLoader()
+	cfg, err := loader.LoadFromReader(nil, strings.NewReader(yamlStr))
+	if err != nil {
+		t.Fatalf("LoadFromReader returned error: %v", err)
+	}
+
+	rent := cfg.Expenses["household"].Children["rent"]
+	if !rent.CostSet || rent.Cost != 2500 || rent.Quantity != 1 {
+		t.Fatalf("rent scalar shorthand not normalized: %#v", rent)
+	}
+	if rent.TriggeredBy != "MovingOutEvent" {
+		t.Fatalf("expected group starts_after to propagate, got %q", rent.TriggeredBy)
+	}
+
+	hygiene := cfg.Expenses["household"].Children["personal_hygiene"]
+	if hygiene.Schedule == nil || hygiene.Schedule.Frequency == nil {
+		t.Fatalf("expected compact schedule to normalize: %#v", hygiene.Schedule)
+	}
+	if hygiene.Schedule.Kind != "recurring" || hygiene.Schedule.Frequency.Unit != "month" || hygiene.Schedule.Frequency.Every != 2 || hygiene.Schedule.StartMonth != "2026-04" {
+		t.Fatalf("unexpected compact schedule normalization: %#v", hygiene.Schedule)
+	}
+
+	shorts := cfg.Purchases.Items["clothing"].Children["shorts_set"]
+	if !shorts.CostSet || shorts.Cost != 65.9 || shorts.Quantity != 1 {
+		t.Fatalf("purchase scalar shorthand not normalized: %#v", shorts)
+	}
+	if cfg.Purchases.Defaults.Priority.Level != 0 || cfg.Purchases.Defaults.Priority.Mode != "relative" || cfg.Purchases.Defaults.PriorityOrder != "asc" {
+		t.Fatalf("purchase defaults not normalized: %#v", cfg.Purchases.Defaults)
+	}
+	if cfg.Purchases.Defaults.Frequency.StartMonth != "2026-05" {
+		t.Fatalf("expected purchases base_month to seed default frequency, got %q", cfg.Purchases.Defaults.Frequency.StartMonth)
+	}
+}
+
+func TestPlannedUndatedEventCanGateExpenses(t *testing.T) {
+	yamlStr := `version: "0.1"
+general:
+  user: "Test User"
+  base_currency: "BRL"
+  start_month: "2026-01"
+  horizon_months: 12
+accounts:
+  checking:
+    label: "Checking"
+    type: "checking"
+    start_balance: 10000
+events:
+  MovingOutEvent:
+    status: planned
+    label: "Moving to new apartment"
+income:
+  salary:
+    label: "Salary"
+    kind: "base"
+    account: "checking"
+    amount: 5000
+expenses:
+  household:
+    starts_after: MovingOutEvent
+    rent: 2500
+purchases:
+  base_month: 2026-01
+`
+
+	cfg, err := NewLoader().LoadFromReader(nil, strings.NewReader(yamlStr))
+	if err != nil {
+		t.Fatalf("expected planned undated event reference to validate, got %v", err)
+	}
+	if cfg.Events["MovingOutEvent"].Month != "" {
+		t.Fatalf("expected planned event to remain undated, got %q", cfg.Events["MovingOutEvent"].Month)
+	}
+	rent := cfg.Expenses["household"].Children["rent"]
+	if rent.TriggeredBy != "MovingOutEvent" {
+		t.Fatalf("expected event gate to be preserved on rent, got %q", rent.TriggeredBy)
+	}
+}
+
+func TestPlansArePreservedAndFriendlyDebtSyntaxNormalizes(t *testing.T) {
+	yamlStr := `version: "0.1"
+general:
+  user: "Test User"
+  base_currency: "BRL"
+  start_month: "2026-01"
+  horizon_months: 12
+accounts:
+  checking:
+    label: "Checking"
+    type: "checking"
+    start_balance: 10000
+  emergency:
+    label: "Emergency"
+    type: "savings"
+    yield:
+      rate: 14.9%
+      per: year
+      paid: monthly
+    start_balance: 0
+events:
+  MovingOutEvent:
+    status: planned
+    label: "Moving to new apartment"
+income:
+  salary:
+    label: "Salary"
+    kind: "base"
+    account: "checking"
+    amount: 5000
+    tax_mode: simple
+    tax_rate: 19.4%
+expenses:
+  rent: 1000
+plans:
+  emergency_fund:
+    label: Emergency fund
+    account: emergency
+    goal:
+      kind: emergency_buffer
+debts:
+  credit_card:
+    label: Credit Card Debt
+    amount_due: 6260.84
+    pay_from: checking
+    payment:
+      kind: pay_in_full
+      planned_for: 2026-05
+    if_late:
+      interest:
+        rate: 12%
+        per: month
+        compounds: monthly
+purchases:
+  base_month: 2026-01
+`
+
+	cfg, err := NewLoader().LoadFromReader(nil, strings.NewReader(yamlStr))
+	if err != nil {
+		t.Fatalf("LoadFromReader returned error: %v", err)
+	}
+	if len(cfg.Plans) != 1 {
+		t.Fatalf("expected plans to be preserved, got %d", len(cfg.Plans))
+	}
+	if cfg.Accounts["emergency"].Yield == nil || cfg.Accounts["emergency"].Yield.Rate != 14.9 {
+		t.Fatalf("expected account yield to be preserved, got %#v", cfg.Accounts["emergency"].Yield)
+	}
+	if cfg.Income["salary"].Tax == nil || cfg.Income["salary"].Tax.Mode != "simple" || cfg.Income["salary"].Tax.Percent != 19.4 {
+		t.Fatalf("expected tax_mode/tax_rate to normalize, got %#v", cfg.Income["salary"].Tax)
+	}
+	debt := cfg.Debts["credit_card"]
+	if debt.Principal != 6260.84 {
+		t.Fatalf("expected amount_due to normalize to principal, got %.2f", debt.Principal)
+	}
+	if debt.Account != "checking" {
+		t.Fatalf("expected pay_from to normalize to account, got %q", debt.Account)
+	}
+	if debt.Repayment.Amount.Mode != "fixed" || debt.Repayment.Amount.Value != 6260.84 {
+		t.Fatalf("expected pay_in_full repayment for amount_due, got %#v", debt.Repayment.Amount)
+	}
+	if debt.Repayment.Schedule.Kind != "once" || debt.Repayment.Schedule.StartMonth != "2026-05" {
+		t.Fatalf("expected pay_in_full planned_for schedule, got %#v", debt.Repayment.Schedule)
+	}
+	if debt.Interest == nil || debt.Interest.Rate != 12 || debt.Interest.Period != "month" || debt.Interest.Compounds != "monthly" {
+		t.Fatalf("expected if_late interest to normalize, got %#v", debt.Interest)
+	}
+}
+
+func TestProgressiveSyntaxValidation(t *testing.T) {
+	loader := NewLoader()
+	tests := []struct {
+		name    string
+		yamlStr string
+		want    string
+	}{
+		{
+			name: "invalid duration string",
+			yamlStr: `kind: recurring
+every: someday`,
+			want: "invalid",
+		},
+		{
+			name: "quantity zero",
+			yamlStr: `cost: 10
+quantity: 0`,
+			want: "quantity must be positive",
+		},
+		{
+			name: "invalid bundle",
+			yamlStr: `bundle: together
+item: 1`,
+			want: "bundle",
+		},
+	}
+
+	t.Run(tests[0].name, func(t *testing.T) {
+		var schedule Schedule
+		if err := yaml.Unmarshal([]byte(tests[0].yamlStr), &schedule); err != nil {
+			t.Fatalf("unmarshal schedule: %v", err)
+		}
+		normalizeSchedule(&schedule)
+		err := loader.validateSchedule("schedule", &schedule)
+		if err == nil || !strings.Contains(err.Error(), tests[0].want) {
+			t.Fatalf("expected %q error, got %v", tests[0].want, err)
+		}
+	})
+
+	t.Run(tests[1].name, func(t *testing.T) {
+		var node ExpenseNode
+		if err := yaml.Unmarshal([]byte(tests[1].yamlStr), &node); err != nil {
+			t.Fatalf("unmarshal expense: %v", err)
+		}
+		err := loader.validateExpenseNode("expenses.item", &node)
+		if err == nil || !strings.Contains(err.Error(), tests[1].want) {
+			t.Fatalf("expected %q error, got %v", tests[1].want, err)
+		}
+	})
+
+	t.Run(tests[2].name, func(t *testing.T) {
+		var node PurchaseNode
+		if err := yaml.Unmarshal([]byte(tests[2].yamlStr), &node); err != nil {
+			t.Fatalf("unmarshal purchase: %v", err)
+		}
+		err := loader.validatePurchaseNode("purchases.group", &node)
+		if err == nil || !strings.Contains(err.Error(), tests[2].want) {
+			t.Fatalf("expected %q error, got %v", tests[2].want, err)
+		}
+	})
+}
+
 func TestScheduleAllTypes(t *testing.T) {
 	tests := []struct {
 		name    string

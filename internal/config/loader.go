@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -54,6 +55,7 @@ func (l *Loader) LoadFromReader(ctx context.Context, reader interface{}) (*Confi
 
 	// Normalize config (merge aliases like frequency->schedule, starts->start_month)
 	l.normalize(&cfg)
+	l.replaceDecorators(&cfg)
 
 	if err := l.Validate(&cfg); err != nil {
 		return nil, fmt.Errorf("config validation failed: %w", err)
@@ -193,6 +195,25 @@ func (l *Loader) validateAccounts(cfg *Config) error {
 		if account.Currency != "" && !isValidCurrencyCode(account.Currency) {
 			return fmt.Errorf("account '%s': currency '%s' is not a valid ISO 4217 code", id, account.Currency)
 		}
+
+		if account.Yield != nil {
+			if account.Yield.Rate < 0 {
+				return fmt.Errorf("account '%s': yield.rate cannot be negative", id)
+			}
+			if account.Yield.Per == "" {
+				account.Yield.Per = "year"
+			}
+			if account.Yield.Per != "year" && account.Yield.Per != "month" {
+				return fmt.Errorf("account '%s': yield.per must be 'year' or 'month'", id)
+			}
+			if account.Yield.Paid == "" {
+				account.Yield.Paid = "monthly"
+			}
+			if account.Yield.Paid != "monthly" {
+				return fmt.Errorf("account '%s': yield.paid currently supports only 'monthly'", id)
+			}
+		}
+		cfg.Accounts[id] = account
 	}
 	return nil
 }
@@ -320,15 +341,18 @@ func (l *Loader) validateExpenses(cfg *Config) error {
 func (l *Loader) validateExpenseNode(path string, node *ExpenseNode) error {
 	// Check if this is a leaf (expense item) or branch (category)
 	hasChildren := len(node.Children) > 0
-	hasCost := node.Cost != 0
+	hasCost := node.CostSet || node.Cost != 0
 
 	if !hasChildren && !hasCost {
 		return fmt.Errorf("%s: must have either children (category) or cost (item)", path)
 	}
 
 	if hasCost {
-		if node.Cost <= 0 {
-			return fmt.Errorf("%s: cost must be positive", path)
+		if node.Cost < 0 {
+			return fmt.Errorf("%s: cost cannot be negative", path)
+		}
+		if node.QuantitySet && node.Quantity <= 0 {
+			return fmt.Errorf("%s: quantity must be positive", path)
 		}
 		if node.Currency != "" && !isValidCurrencyCode(node.Currency) {
 			return fmt.Errorf("%s: currency '%s' is not valid", path, node.Currency)
@@ -357,6 +381,9 @@ func (l *Loader) validateEvents(cfg *Config) error {
 		}
 
 		if event.Month == "" {
+			if event.Status == "planned" || event.Status == "cancelled" {
+				continue
+			}
 			return fmt.Errorf("event '%s': month is required", id)
 		}
 
@@ -368,9 +395,23 @@ func (l *Loader) validateEvents(cfg *Config) error {
 }
 
 func (l *Loader) validatePurchases(cfg *Config) error {
+	if cfg.Purchases.BaseMonth != "" && !isValidYYYYMM(cfg.Purchases.BaseMonth) {
+		return fmt.Errorf("purchases.base_month '%s' must be in YYYY-MM format", cfg.Purchases.BaseMonth)
+	}
+
 	// Validate defaults
-	if err := l.validateSchedule("purchases.defaults.frequency", &cfg.Purchases.Defaults.Frequency); err != nil {
-		return err
+	if cfg.Purchases.Defaults.Frequency.Kind != "" {
+		if err := l.validateSchedule("purchases.defaults.frequency", &cfg.Purchases.Defaults.Frequency); err != nil {
+			return err
+		}
+	}
+
+	if cfg.Purchases.Defaults.Priority.Mode != "" && cfg.Purchases.Defaults.Priority.Mode != "relative" && cfg.Purchases.Defaults.Priority.Mode != "absolute" {
+		return fmt.Errorf("purchases.defaults.priority_mode must be 'relative' or 'absolute'")
+	}
+
+	if cfg.Purchases.Defaults.PriorityMode != "" && cfg.Purchases.Defaults.PriorityMode != "relative" && cfg.Purchases.Defaults.PriorityMode != "absolute" {
+		return fmt.Errorf("purchases.defaults.priority_mode must be 'relative' or 'absolute'")
 	}
 
 	if cfg.Purchases.Defaults.PriorityOrder != "asc" && cfg.Purchases.Defaults.PriorityOrder != "desc" {
@@ -389,15 +430,26 @@ func (l *Loader) validatePurchases(cfg *Config) error {
 func (l *Loader) validatePurchaseNode(path string, node *PurchaseNode) error {
 	// Check if this is a leaf or branch
 	hasChildren := len(node.Children) > 0
-	hasCost := node.Cost != 0
+	hasCost := node.CostSet || node.Cost != 0
 
 	if !hasChildren && !hasCost {
 		return fmt.Errorf("%s: must have either children (category) or cost (item)", path)
 	}
 
+	if node.Bundle != "" && node.Bundle != "none" && node.Bundle != "all" && node.Bundle != "same_priority" {
+		return fmt.Errorf("%s.bundle '%s' is invalid (must be 'none', 'all', or 'same_priority')", path, node.Bundle)
+	}
+
+	if node.PriorityMode != "" && node.PriorityMode != "relative" && node.PriorityMode != "absolute" {
+		return fmt.Errorf("%s.priority_mode must be 'relative' or 'absolute'", path)
+	}
+
 	if hasCost {
-		if node.Cost <= 0 {
-			return fmt.Errorf("%s: cost must be positive", path)
+		if node.Cost < 0 {
+			return fmt.Errorf("%s: cost cannot be negative", path)
+		}
+		if node.QuantitySet && node.Quantity <= 0 {
+			return fmt.Errorf("%s: quantity must be positive", path)
 		}
 		if node.Currency != "" && !isValidCurrencyCode(node.Currency) {
 			return fmt.Errorf("%s: currency '%s' is not valid", path, node.Currency)
@@ -531,6 +583,10 @@ func (l *Loader) validatePlugins(cfg *Config) error {
 }
 
 func (l *Loader) validateSchedule(path string, schedule *Schedule) error {
+	if schedule.EveryText != "" {
+		return fmt.Errorf("%s.every '%s' is invalid (expected duration like '6 months')", path, schedule.EveryText)
+	}
+
 	if schedule.Kind == "" {
 		return fmt.Errorf("%s.kind is required", path)
 	}
@@ -599,8 +655,8 @@ func (l *Loader) validateFrequency(path string, freq *Frequency) error {
 		return fmt.Errorf("%s.unit is required", path)
 	}
 
-	if freq.Unit != "month" && freq.Unit != "year" {
-		return fmt.Errorf("%s.unit '%s' is invalid (must be 'month' or 'year')", path, freq.Unit)
+	if freq.Unit != "month" && freq.Unit != "year" && freq.Unit != "week" {
+		return fmt.Errorf("%s.unit '%s' is invalid (must be 'month', 'year', or 'week')", path, freq.Unit)
 	}
 
 	if freq.Every <= 0 {
@@ -668,7 +724,7 @@ func (l *Loader) validateExpenseReferences(node *ExpenseNode, accountIDs, eventI
 	}
 
 	if node.TriggeredBy != "" && !eventIDs[node.TriggeredBy] {
-		return fmt.Errorf("expense: $triggeredBy references unknown event '%s'", node.TriggeredBy)
+		return fmt.Errorf("expense: starts_after references unknown event '%s'", node.TriggeredBy)
 	}
 
 	for _, child := range node.Children {
@@ -686,7 +742,7 @@ func (l *Loader) validatePurchaseReferences(node *PurchaseNode, accountIDs, even
 	}
 
 	if node.TriggeredBy != "" && !eventIDs[node.TriggeredBy] {
-		return fmt.Errorf("purchase: $triggeredBy references unknown event '%s'", node.TriggeredBy)
+		return fmt.Errorf("purchase: starts_after references unknown event '%s'", node.TriggeredBy)
 	}
 
 	for _, child := range node.Children {
@@ -875,6 +931,9 @@ func replaceDecoratorInIncome(incomes map[string]Income, baseMonth string) {
 
 // replaceDecoratorInSchedule replaces @now with the base month in a schedule
 func replaceDecoratorInSchedule(sched *Schedule, baseMonth string) {
+	if sched.Start == "@now" || sched.Start == "!now" || sched.Start == "@now()" {
+		sched.Start = baseMonth
+	}
 	if sched.StartMonth == "@now" || sched.StartMonth == "!now" || sched.StartMonth == "@now()" {
 		sched.StartMonth = baseMonth
 	}
@@ -884,6 +943,8 @@ func replaceDecoratorInSchedule(sched *Schedule, baseMonth string) {
 }
 
 func (l *Loader) normalize(cfg *Config) {
+	normalizePurchaseDefaults(&cfg.Purchases)
+
 	// Normalize expenses
 	normalizeExpenseNodes(cfg.Expenses)
 
@@ -920,14 +981,27 @@ func normalizeExpenseNodes(nodes map[string]ExpenseNode) {
 		}
 
 		// Merge starts into schedule.start_month
-		if node.Starts != "" {
+		start := firstNonEmpty(node.StartsOn, node.Starts)
+		if start != "" {
 			if node.Schedule == nil {
 				node.Schedule = &Schedule{}
 			}
 			if node.Schedule.StartMonth == "" {
-				node.Schedule.StartMonth = node.Starts
+				node.Schedule.StartMonth = start
+			}
+			if node.Schedule.Kind == "" {
+				node.Schedule.Kind = "recurring"
+			}
+			if node.Schedule.Frequency == nil && node.Schedule.Pattern == "" {
+				node.Schedule.Frequency = &Frequency{Unit: "month", Every: 1}
 			}
 			node.Starts = ""
+			node.StartsOn = ""
+		}
+
+		if node.StartsAfter != "" {
+			node.TriggeredBy = node.StartsAfter
+			node.StartsAfter = ""
 		}
 
 		// Default quantity to 1 if not set
@@ -937,6 +1011,12 @@ func normalizeExpenseNodes(nodes map[string]ExpenseNode) {
 
 		// Recursively normalize children
 		if len(node.Children) > 0 {
+			for childKey, child := range node.Children {
+				if node.TriggeredBy != "" && child.TriggeredBy == "" && child.StartsAfter == "" {
+					child.TriggeredBy = node.TriggeredBy
+				}
+				node.Children[childKey] = child
+			}
 			normalizeExpenseNodes(node.Children)
 		}
 
@@ -959,14 +1039,28 @@ func normalizePurchaseNodes(nodes map[string]PurchaseNode) {
 		}
 
 		// Merge starts into schedule.start_month
-		if node.Starts != "" {
+		start := firstNonEmpty(node.StartsOn, node.Starts)
+		if start != "" {
 			if node.Schedule == nil {
 				node.Schedule = &Schedule{}
 			}
 			if node.Schedule.StartMonth == "" {
-				node.Schedule.StartMonth = node.Starts
+				node.Schedule.StartMonth = start
+			}
+			if node.Schedule.Kind == "" {
+				node.Schedule.Kind = "once"
 			}
 			node.Starts = ""
+			node.StartsOn = ""
+		}
+
+		if node.StartsAfter != "" {
+			node.TriggeredBy = node.StartsAfter
+			node.StartsAfter = ""
+		}
+
+		if node.Priority != nil && node.PriorityMode != "" {
+			node.Priority.Mode = node.PriorityMode
 		}
 
 		// Default quantity to 1 if not set
@@ -976,6 +1070,17 @@ func normalizePurchaseNodes(nodes map[string]PurchaseNode) {
 
 		// Recursively normalize children
 		if len(node.Children) > 0 {
+			for childKey, child := range node.Children {
+				if node.TriggeredBy != "" && child.TriggeredBy == "" && child.StartsAfter == "" {
+					child.TriggeredBy = node.TriggeredBy
+				}
+				if node.Bundle == "all" && child.Priority != nil {
+					// Warning-worthy, but tolerated: priorities inside bundle: all are ignored by the compiler.
+					child.Priority = nil
+					child.P = nil
+				}
+				node.Children[childKey] = child
+			}
 			normalizePurchaseNodes(node.Children)
 		}
 
@@ -984,7 +1089,47 @@ func normalizePurchaseNodes(nodes map[string]PurchaseNode) {
 }
 
 // normalizeSchedule converts flat frequency format (kind, unit, every) to nested (kind, frequency: {unit, every})
+func normalizePurchaseDefaults(section *PurchasesSection) {
+	if section.Defaults.Frequency.Kind == "" {
+		section.Defaults.Frequency.Kind = "once"
+	}
+	if section.BaseMonth != "" && section.Defaults.Frequency.StartMonth == "" {
+		section.Defaults.Frequency.StartMonth = section.BaseMonth
+	}
+	if section.Defaults.Priority.Mode == "" {
+		section.Defaults.Priority.Mode = firstNonEmpty(section.Defaults.PriorityMode, "relative")
+	}
+	if section.Defaults.PriorityMode != "" {
+		section.Defaults.Priority.Mode = section.Defaults.PriorityMode
+	}
+	if section.Defaults.PriorityOrder == "" {
+		section.Defaults.PriorityOrder = "asc"
+	}
+	normalizeSchedule(&section.Defaults.Frequency)
+}
+
+// normalizeSchedule converts flat frequency format (kind, unit, every) to nested (kind, frequency: {unit, every})
 func normalizeSchedule(sched *Schedule) {
+	if sched.Start != "" && sched.StartMonth == "" {
+		sched.StartMonth = sched.Start
+		sched.Start = ""
+	}
+
+	if sched.EveryText != "" {
+		unit, every, ok := parseDurationString(sched.EveryText)
+		if ok {
+			if sched.Frequency == nil {
+				sched.Frequency = &Frequency{}
+			}
+			sched.Frequency.Unit = unit
+			sched.Frequency.Every = every
+			sched.EveryText = ""
+			if sched.Kind == "" {
+				sched.Kind = "recurring"
+			}
+		}
+	}
+
 	// If unit or every are set at schedule level, create a frequency and move them there
 	if sched.Unit != "" || sched.Every != 0 {
 		if sched.Frequency == nil {
@@ -998,7 +1143,38 @@ func normalizeSchedule(sched *Schedule) {
 			sched.Frequency.Every = sched.Every
 			sched.Every = 0
 		}
+		if sched.Kind == "" {
+			sched.Kind = "recurring"
+		}
 	}
+}
+
+func parseDurationString(raw string) (string, int, bool) {
+	parts := strings.Fields(strings.TrimSpace(raw))
+	if len(parts) != 2 {
+		return "", 0, false
+	}
+	every, err := strconv.Atoi(parts[0])
+	if err != nil || every <= 0 {
+		return "", 0, false
+	}
+	unit := strings.ToLower(parts[1])
+	unit = strings.TrimSuffix(unit, "s")
+	switch unit {
+	case "month", "year", "week":
+		return unit, every, true
+	default:
+		return "", 0, false
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 // LoadFile is a convenience function that loads a config from a file path

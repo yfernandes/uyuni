@@ -45,6 +45,8 @@ func compileSchedule(cfg *config.Config, schedule *config.Schedule) (RecurrenceS
 			freq.Unit = FrequencyUnitMonth
 		case "year":
 			freq.Unit = FrequencyUnitYear
+		case "week":
+			freq.Unit = FrequencyUnitWeek
 		default:
 			return RecurrenceSchedule{}, fmt.Errorf("unsupported frequency unit '%s'", schedule.Frequency.Unit)
 		}

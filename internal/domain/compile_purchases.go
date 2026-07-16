@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/yfernandes/uyuni/internal/config"
@@ -42,6 +43,9 @@ func (c *Compiler) flattenPurchases(cfg *config.Config, purchases map[string]con
 		} else if node.Priority != nil {
 			// 2. Use explicit Priority field
 			nodePriority = node.Priority
+			if node.PriorityMode != "" {
+				nodePriority.Mode = node.PriorityMode
+			}
 		} else if defaults.Priority.Mode != "" {
 			// 3. Use default priority if set
 			// Use a copy to avoid modifying the default
@@ -76,6 +80,11 @@ func (c *Compiler) flattenPurchases(cfg *config.Config, purchases map[string]con
 			s := defaults.Frequency
 			schedule = &s
 		}
+		if schedule != nil && node.TriggeredBy != "" {
+			if schedule.TriggeredBy == nil {
+				schedule.TriggeredBy = &config.Trigger{Event: node.TriggeredBy}
+			}
+		}
 
 		// If the node has children, recurse
 		if len(node.Children) > 0 {
@@ -83,12 +92,16 @@ func (c *Compiler) flattenPurchases(cfg *config.Config, purchases map[string]con
 			if err != nil {
 				return nil, nil, err
 			}
+			applyBundle(node.Bundle, currentPath, childPurchases)
 			result = append(result, childPurchases...)
 			cashflows = append(cashflows, childCashflows...)
 		}
 
 		// If the node has a cost, it's a purchase item (not just a category)
-		if node.Cost > 0 {
+		if node.CostSet || node.Cost != 0 {
+			if node.Cost < 0 {
+				return nil, nil, fmt.Errorf("purchase item %q cost cannot be negative", strings.Join(currentPath, "."))
+			}
 			totalCost := node.Cost * float64(effectiveQty)
 			purchaseID := strings.Join(currentPath, ".")
 
@@ -112,6 +125,7 @@ func (c *Compiler) flattenPurchases(cfg *config.Config, purchases map[string]con
 					Account:           node.Account,
 					CategoryPath:      currentPath,
 					EffectivePriority: effectivePriority,
+					BundleID:          "",
 					Schedule:          compiledSchedule,
 					Metadata:          node.Meta,
 				})
@@ -119,12 +133,38 @@ func (c *Compiler) flattenPurchases(cfg *config.Config, purchases map[string]con
 		}
 
 		// Validate that node has either cost or children
-		if node.Cost == 0 && len(node.Children) == 0 {
+		if !node.CostSet && node.Cost == 0 && len(node.Children) == 0 {
 			return nil, nil, fmt.Errorf("purchase item %q has neither cost nor children", strings.Join(currentPath, "."))
 		}
 	}
 
+	sort.SliceStable(result, func(i, j int) bool {
+		return result[i].ID < result[j].ID
+	})
+	sort.SliceStable(cashflows, func(i, j int) bool {
+		return cashflows[i].ID < cashflows[j].ID
+	})
 	return result, cashflows, nil
+}
+
+func applyBundle(mode string, groupPath []string, purchases []*Purchase) {
+	if mode == "" || mode == "none" || len(purchases) == 0 {
+		return
+	}
+	groupID := strings.Join(groupPath, ".")
+	switch mode {
+	case "all":
+		for _, purchase := range purchases {
+			purchase.BundleID = groupID + "#all"
+		}
+	case "same_priority":
+		for _, purchase := range purchases {
+			if purchase.BundleID != "" || len(purchase.CategoryPath) != len(groupPath)+1 {
+				continue
+			}
+			purchase.BundleID = fmt.Sprintf("%s#priority:%d", groupID, purchase.EffectivePriority)
+		}
+	}
 }
 
 // expandPurchasePayment expands a purchase with payment terms into individual cashflows

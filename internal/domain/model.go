@@ -30,7 +30,14 @@ type Account struct {
 	Type         AccountType
 	Currency     string
 	StartBalance float64
+	Yield        *AccountYield
 	Metadata     map[string]interface{}
+}
+
+type AccountYield struct {
+	Rate float64
+	Per  string
+	Paid string
 }
 
 // AccountType represents the type of account
@@ -66,9 +73,10 @@ type Cashflow struct {
 	Currency       string  // original currency code; empty means base currency
 	OriginalAmount float64 // amount in original currency before FX conversion
 	// Debt specific fields
-	Principal      float64
-	InterestRate   float64
-	InterestPeriod string // "year" or "month"
+	Principal         float64
+	InterestRate      float64
+	InterestPeriod    string // "year" or "month"
+	InterestCompounds string
 	// Tax config (income only)
 	Tax *CompiledTaxConfig
 }
@@ -113,6 +121,7 @@ type Purchase struct {
 	Account           string  // account ID
 	CategoryPath      []string
 	EffectivePriority int // computed from tree
+	BundleID          string
 	PlannedMonth      *time.Time
 	Schedule          RecurrenceSchedule
 	Metadata          map[string]interface{}
@@ -150,6 +159,7 @@ type FrequencyUnit string
 const (
 	FrequencyUnitMonth FrequencyUnit = "month"
 	FrequencyUnitYear  FrequencyUnit = "year"
+	FrequencyUnitWeek  FrequencyUnit = "week"
 )
 
 // InvestmentPolicy describes forced investment rules

@@ -15,9 +15,13 @@ func (c *Compiler) compileEvents(cfg *config.Config) (map[string]*Event, error) 
 
 	events := make(map[string]*Event, len(cfg.Events))
 	for id, evt := range cfg.Events {
-		month, err := parseMonth(evt.Month)
-		if err != nil {
-			return nil, fmt.Errorf("event '%s' has invalid month: %w", id, err)
+		var month time.Time
+		if evt.Month != "" {
+			var err error
+			month, err = parseMonth(evt.Month)
+			if err != nil {
+				return nil, fmt.Errorf("event '%s' has invalid month: %w", id, err)
+			}
 		}
 
 		events[id] = &Event{
@@ -36,6 +40,9 @@ func (c *Compiler) resolveEventMonth(cfg *config.Config, eventID string) (time.T
 	event, ok := cfg.Events[eventID]
 	if !ok {
 		return time.Time{}, fmt.Errorf("event not found: %s", eventID)
+	}
+	if event.Month == "" {
+		return time.Time{}, fmt.Errorf("event '%s' is planned but unscheduled", eventID)
 	}
 	return parseMonth(event.Month)
 }

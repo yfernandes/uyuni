@@ -13,7 +13,7 @@ func (c *Compiler) flattenExpenses(cfg *config.Config, expenses map[string]confi
 
 	for key, node := range expenses {
 		currentPath := append(parentPath, key)
-		
+
 		// Calculate effective quantity for this node
 		nodeQty := node.Quantity
 		if nodeQty < 1 {
@@ -22,7 +22,7 @@ func (c *Compiler) flattenExpenses(cfg *config.Config, expenses map[string]confi
 		effectiveQty := quantityMultiplier * nodeQty
 
 		hasChildren := len(node.Children) > 0
-		hasCost := node.Cost != 0
+		hasCost := node.CostSet || node.Cost != 0
 
 		if !hasChildren && !hasCost {
 			return nil, fmt.Errorf("expense '%s' must have either children or cost", strings.Join(currentPath, "."))
@@ -37,8 +37,8 @@ func (c *Compiler) flattenExpenses(cfg *config.Config, expenses map[string]confi
 		}
 
 		if hasCost {
-			if node.Cost <= 0 {
-				return nil, fmt.Errorf("expense '%s' cost must be positive", strings.Join(currentPath, "."))
+			if node.Cost < 0 {
+				return nil, fmt.Errorf("expense '%s' cost cannot be negative", strings.Join(currentPath, "."))
 			}
 
 			account, err := resolveAccount(cfg, node.Account)

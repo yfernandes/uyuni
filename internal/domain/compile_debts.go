@@ -33,23 +33,26 @@ func (c *Compiler) compileDebts(cfg *config.Config) ([]*Cashflow, error) {
 
 		var interestRate float64
 		var interestPeriod string
+		var interestCompounds string
 		if debt.Interest != nil {
 			interestRate = debt.Interest.Rate
 			interestPeriod = debt.Interest.Period
+			interestCompounds = debt.Interest.Compounds
 		}
 
 		cashflows = append(cashflows, &Cashflow{
-			ID:             "debts." + id,
-			Label:          firstNonEmpty(debt.Label, id),
-			Kind:           CashflowKindDebt,
-			Amount:         amount,
-			Account:        debt.Account,
-			CategoryPath:   []string{"debts", id},
-			Schedule:       schedule,
-			Metadata:       debt.Meta,
-			Principal:      debt.Principal,
-			InterestRate:   interestRate,
-			InterestPeriod: interestPeriod,
+			ID:                "debts." + id,
+			Label:             firstNonEmpty(debt.Label, id),
+			Kind:              CashflowKindDebt,
+			Amount:            amount,
+			Account:           debt.Account,
+			CategoryPath:      []string{"debts", id},
+			Schedule:          schedule,
+			Metadata:          debt.Meta,
+			Principal:         debt.Principal,
+			InterestRate:      interestRate,
+			InterestPeriod:    interestPeriod,
+			InterestCompounds: interestCompounds,
 		})
 	}
 

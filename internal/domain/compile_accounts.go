@@ -37,12 +37,22 @@ func (c *Compiler) compileAccounts(cfg *config.Config) (map[string]*Account, err
 			currency = cfg.General.BaseCurrency
 		}
 
+		var yield *AccountYield
+		if acc.Yield != nil {
+			yield = &AccountYield{
+				Rate: acc.Yield.Rate,
+				Per:  acc.Yield.Per,
+				Paid: acc.Yield.Paid,
+			}
+		}
+
 		accounts[id] = &Account{
 			ID:           id,
 			Label:        firstNonEmpty(acc.Label, id),
 			Type:         accType,
 			Currency:     currency,
 			StartBalance: acc.StartBalance,
+			Yield:        yield,
 			Metadata:     acc.Meta,
 		}
 	}
