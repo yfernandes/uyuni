@@ -1,8 +1,8 @@
 package main
 
 import (
-	"context"
 	"bufio"
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -13,9 +13,7 @@ import (
 	"time"
 
 	"github.com/yfernandes/uyuni/internal/config"
-	"github.com/yfernandes/uyuni/internal/domain"
 	"github.com/yfernandes/uyuni/internal/engine"
-	"github.com/yfernandes/uyuni/internal/plugins"
 	"github.com/yfernandes/uyuni/internal/transactions"
 	"github.com/yfernandes/uyuni/pkg/uyuni"
 )
@@ -144,69 +142,15 @@ func cmdRun(args []string) {
 		}
 	}
 
-	// 1. Load the config
-	cfg, err := config.LoadFile(configPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
-		os.Exit(1)
-	}
-
-	// 2. Compile to Domain Model
-	compiler := domain.NewCompiler()
-	model, err := compiler.Compile(cfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error compiling model: %v\n", err)
-		os.Exit(1)
-	}
-
 	ctx := context.Background()
-
-	// 3. Load plugins and build TaxProviders map
-	registry := plugins.NewRegistry()
-	for _, pc := range cfg.Plugins {
-		client := plugins.NewClient(plugins.PluginConfig{
-			ID:           pc.ID,
-			Command:      pc.Command,
-			Args:         pc.Args,
-			Capabilities: pc.Capabilities,
-		})
-		if err := registry.Register(client); err != nil {
-			fmt.Fprintf(os.Stderr, "Error registering plugin %s: %v\n", pc.ID, err)
-			os.Exit(1)
-		}
-	}
-	if err := registry.StartAll(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "Error starting plugins: %v\n", err)
-		os.Exit(1)
-	}
-	defer registry.StopAll(ctx)
-
-	taxProviders := make(map[string]engine.TaxProvider)
-	for _, client := range registry.GetByCapability("tax_calculation") {
-		taxProviders[client.ID()] = plugins.NewTaxPluginProvider(client)
-	}
-
-	// Pick first registered FX plugin (if any), fall back to static rates from config.
-	var fxPluginClient *plugins.Client
-	if fxClients := registry.GetByCapability("fx_rates"); len(fxClients) > 0 {
-		fxPluginClient = fxClients[0]
-	}
-
-	// 4. Initialize Engine
-	eng := engine.NewEngine(engine.Dependencies{
-		FXProvider:   plugins.NewFXProvider(cfg.General.FX, fxPluginClient),
-		TaxProviders: taxProviders,
-	})
-
-	// 5. Run Simulation
-	result, err := eng.Run(ctx, model)
+	projection, err := runProjectionFile(ctx, configPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error running projection: %v\n", err)
 		os.Exit(1)
 	}
+	defer projection.Close(ctx)
 
-	// 5. Generate CSV Output
-	csv := generateCSV(result)
+	csv := generateCSV(projection.Result)
 
 	// Write output
 	if outputPath == "-" {
@@ -217,9 +161,9 @@ func cmdRun(args []string) {
 			os.Exit(1)
 		}
 		fmt.Printf("✓ Projection written to '%s'\n", outputPath)
-		fmt.Printf("  Months: %d\n", len(result.Months))
-		fmt.Printf("  Purchases Scheduled: %d (Affordable) / %d (Unaffordable)\n", 
-			result.Summary.PurchasesAffordable, result.Summary.PurchasesUnaffordable)
+		fmt.Printf("  Months: %d\n", len(projection.Result.Months))
+		fmt.Printf("  Purchases Scheduled: %d (Affordable) / %d (Unaffordable)\n",
+			projection.Result.Summary.PurchasesAffordable, projection.Result.Summary.PurchasesUnaffordable)
 	}
 }
 
@@ -271,7 +215,7 @@ func cmdTxSummary(args []string) {
 
 	var minDate, maxDate time.Time
 	var totalIncome, totalExpense float64
-	
+
 	// Initialize dates with first tx
 	minDate = txs[0].ParsedDate
 	maxDate = txs[0].ParsedDate
@@ -437,37 +381,15 @@ func cmdCompare(args []string) {
 	configPath := args[0]
 	txPath := args[1]
 
-	// 1. Run Projection
-	cfg, err := config.LoadFile(configPath)
+	ctx := context.Background()
+	analysis, err := loadTransactionAnalysis(ctx, configPath, txPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error preparing analysis: %v\n", err)
 		os.Exit(1)
 	}
+	defer analysis.Close(ctx)
 
-	compiler := domain.NewCompiler()
-	model, err := compiler.Compile(cfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error compiling model: %v\n", err)
-		os.Exit(1)
-	}
-
-	eng := engine.NewEngine(engine.Dependencies{FXProvider: plugins.NewFXProvider(cfg.General.FX, nil)})
-	result, err := eng.Run(context.Background(), model)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
-		os.Exit(1)
-	}
-
-	// 2. Load Transactions
-	loader := transactions.NewLoader()
-	txs, err := loader.Load(txPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error loading transactions: %v\n", err)
-		os.Exit(1)
-	}
-
-	// 3. Call library function
-	comparisons := uyuni.CompareMonths(result, txs)
+	comparisons := uyuni.CompareMonths(analysis.Projection.Result, analysis.Transactions)
 
 	// 4. Print Comparison
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -481,7 +403,6 @@ func cmdCompare(args []string) {
 	}
 	w.Flush()
 }
-
 
 func cmdVariance(args []string) {
 	if len(args) < 2 {
@@ -501,37 +422,15 @@ func cmdVariance(args []string) {
 		}
 	}
 
-	// 1. Run Projection
-	cfg, err := config.LoadFile(configPath)
+	ctx := context.Background()
+	analysis, err := loadTransactionAnalysis(ctx, configPath, txPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error preparing analysis: %v\n", err)
 		os.Exit(1)
 	}
+	defer analysis.Close(ctx)
 
-	compiler := domain.NewCompiler()
-	model, err := compiler.Compile(cfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error compiling model: %v\n", err)
-		os.Exit(1)
-	}
-
-	eng := engine.NewEngine(engine.Dependencies{FXProvider: plugins.NewFXProvider(cfg.General.FX, nil)})
-	result, err := eng.Run(context.Background(), model)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
-		os.Exit(1)
-	}
-
-	// 2. Load Transactions
-	loader := transactions.NewLoader()
-	txs, err := loader.Load(txPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error loading transactions: %v\n", err)
-		os.Exit(1)
-	}
-
-	// 3. Call library function
-	variances := uyuni.Variance(result, txs, filterMonth)
+	variances := uyuni.Variance(analysis.Projection.Result, analysis.Transactions, filterMonth)
 
 	// 4. Print variance report
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -542,7 +441,6 @@ func cmdVariance(args []string) {
 	}
 	w.Flush()
 }
-
 
 func cmdSafeToSpend(args []string) {
 	if len(args) < 2 {
@@ -562,37 +460,15 @@ func cmdSafeToSpend(args []string) {
 		}
 	}
 
-	// 1. Run Projection
-	cfg, err := config.LoadFile(configPath)
+	ctx := context.Background()
+	analysis, err := loadTransactionAnalysis(ctx, configPath, txPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error loading config: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Error preparing analysis: %v\n", err)
 		os.Exit(1)
 	}
+	defer analysis.Close(ctx)
 
-	compiler := domain.NewCompiler()
-	model, err := compiler.Compile(cfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error compiling model: %v\n", err)
-		os.Exit(1)
-	}
-
-	eng := engine.NewEngine(engine.Dependencies{FXProvider: plugins.NewFXProvider(cfg.General.FX, nil)})
-	result, err := eng.Run(context.Background(), model)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error running simulation: %v\n", err)
-		os.Exit(1)
-	}
-
-	// 2. Load Transactions
-	loader := transactions.NewLoader()
-	txs, err := loader.Load(txPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error loading transactions: %v\n", err)
-		os.Exit(1)
-	}
-
-	// 3. Call library function
-	report, err := uyuni.SafeToSpend(result, txs, targetMonth)
+	report, err := uyuni.SafeToSpend(analysis.Projection.Result, analysis.Transactions, targetMonth)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
@@ -615,7 +491,6 @@ func cmdSafeToSpend(args []string) {
 		fmt.Printf("  ✗ Over Budget by:    %10.2f\n", math.Abs(report.SafeToSpend))
 	}
 }
-
 
 func generateCSV(result *engine.ProjectionResult) string {
 	var sb strings.Builder
@@ -640,7 +515,7 @@ func generateCSV(result *engine.ProjectionResult) string {
 	for _, m := range result.Months {
 		sb.WriteString(fmt.Sprintf("%s,%.2f,%.2f,%.2f,%.2f,%.2f",
 			m.Month, m.Income, m.Expenses, m.Debts, m.Investments, m.NetCashflow))
-		
+
 		for _, id := range accountIDs {
 			sb.WriteString(fmt.Sprintf(",%.2f", m.Balances[id]))
 		}

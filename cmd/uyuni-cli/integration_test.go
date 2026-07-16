@@ -8,32 +8,18 @@ import (
 	"testing"
 
 	"github.com/yfernandes/uyuni/internal/config"
-	"github.com/yfernandes/uyuni/internal/domain"
-	"github.com/yfernandes/uyuni/internal/engine"
-	"github.com/yfernandes/uyuni/internal/plugins"
 )
 
 // TestRun_NoTaxPlugin verifies that running without any tax plugin and no plugin-mode
 // income works without error.
 func TestRun_NoTaxPlugin(t *testing.T) {
-	cfg, err := config.LoadFile("../../examples/configs/minimal.yaml")
-	if err != nil {
-		t.Fatalf("load config: %v", err)
-	}
-	model, err := domain.NewCompiler().Compile(cfg)
-	if err != nil {
-		t.Fatalf("compile: %v", err)
-	}
-
-	eng := engine.NewEngine(engine.Dependencies{
-		FXProvider:   plugins.NewFXProvider(cfg.General.FX, nil),
-		TaxProviders: map[string]engine.TaxProvider{},
-	})
-	result, err := eng.Run(context.Background(), model)
+	projection, err := runProjectionFile(context.Background(), "../../examples/configs/minimal.yaml")
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	if len(result.Months) == 0 {
+	defer projection.Close(context.Background())
+
+	if len(projection.Result.Months) == 0 {
 		t.Error("expected at least one month in projection")
 	}
 }
@@ -62,59 +48,26 @@ func TestRun_TaxPlugin_Integration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	model, err := domain.NewCompiler().Compile(cfg)
-	if err != nil {
-		t.Fatalf("compile: %v", err)
+	for i := range cfg.Plugins {
+		if cfg.Plugins[i].ID == "tax-br-pj" {
+			cfg.Plugins[i].Command = binPath
+		}
 	}
 
 	ctx := context.Background()
-
-	registry := plugins.NewRegistry()
-	for _, pc := range cfg.Plugins {
-		cmd := pc.Command
-		// Resolve plugin command relative to repo root so tests work from any cwd
-		if !filepath.IsAbs(cmd) {
-			cmd = filepath.Join(repoRoot, cmd)
-		}
-		client := plugins.NewClient(plugins.PluginConfig{
-			ID:           pc.ID,
-			Command:      cmd,
-			Args:         pc.Args,
-			Capabilities: pc.Capabilities,
-		})
-		if err := registry.Register(client); err != nil {
-			t.Fatalf("register plugin %s: %v", pc.ID, err)
-		}
-	}
-	if err := registry.StartAll(ctx); err != nil {
-		t.Fatalf("start plugins: %v", err)
-	}
-	defer registry.StopAll(ctx)
-
-	taxProviders := make(map[string]engine.TaxProvider)
-	for _, client := range registry.GetByCapability("tax_calculation") {
-		taxProviders[client.ID()] = plugins.NewTaxPluginProvider(client)
-	}
-
-	if len(taxProviders) == 0 {
-		t.Fatal("expected at least one tax provider to be loaded")
-	}
-
-	eng := engine.NewEngine(engine.Dependencies{
-		FXProvider:   plugins.NewFXProvider(cfg.General.FX, nil),
-		TaxProviders: taxProviders,
-	})
-	result, err := eng.Run(ctx, model)
+	projection, err := runProjectionConfig(ctx, cfg)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	if len(result.Months) == 0 {
+	defer projection.Close(ctx)
+
+	if len(projection.Result.Months) == 0 {
 		t.Fatal("expected months in projection")
 	}
 
 	// Assert that at least one month has tax line items in its cashflows
 	foundTax := false
-	for _, m := range result.Months {
+	for _, m := range projection.Result.Months {
 		for _, cf := range m.Cashflows {
 			if cf.Kind == "tax" {
 				foundTax = true
