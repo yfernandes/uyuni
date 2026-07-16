@@ -143,6 +143,28 @@ func TestCalculateFreeCash(t *testing.T) {
 	}
 }
 
+func TestSchedulePurchasesBundleAllIsAtomic(t *testing.T) {
+	months := []*MonthResult{
+		{Index: 0, Month: "2026-01", Balances: map[string]float64{"acc1": 700}},
+		{Index: 1, Month: "2026-02", Balances: map[string]float64{"acc1": 800}},
+	}
+	purchases := []*domain.Purchase{
+		{ID: "p1", Label: "A", Cost: 600, Account: "acc1", EffectivePriority: 0, BundleID: "bundle"},
+		{ID: "p2", Label: "B", Cost: 200, Account: "acc1", EffectivePriority: 0, BundleID: "bundle"},
+	}
+
+	scheduled := schedulePurchases(purchases, months, "asc")
+
+	if len(scheduled) != 2 {
+		t.Fatalf("expected 2 scheduled purchases, got %d", len(scheduled))
+	}
+	for _, purchase := range scheduled {
+		if purchase.ScheduledAt == nil || *purchase.ScheduledAt != 1 {
+			t.Fatalf("expected bundled purchase %s at month 1, got %#v", purchase.PurchaseID, purchase.ScheduledAt)
+		}
+	}
+}
+
 func findScheduled(list []*ScheduledPurchase, id string) *ScheduledPurchase {
 	for _, s := range list {
 		if s.PurchaseID == id {
