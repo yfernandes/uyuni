@@ -94,6 +94,7 @@ Uyuni follows a clean, layered architecture with clear separation of concerns:
 
 - `simulate.go` - Month-by-month projection
 - `simulate.go` purchase helpers - Purchase scheduling ("when can I buy cool shit?")
+- `occurrence.go` - Context-sensitive cashflow occurrence and pro-forma expense evaluation
 
 **Dependencies**:
 
@@ -160,6 +161,17 @@ Uyuni follows a clean, layered architecture with clear separation of concerns:
 4. **Present**: CLI/TUI formats and displays results
 
 Transaction history (`internal/transactions`) is intentionally separate from projections. It loads actual historical movements and powers CLI commands such as `compare`, `variance`, `safe-to-spend`, and `tx`.
+
+## Event-Gated Cashflows
+
+Event-gated cashflows are inactive on the main projection branch, but still available to scenario/pro-forma evaluators.
+
+An undated planned event is a known event without an assigned date. It is not modeled as a fake date outside the horizon. Cashflows gated by `starts_after: SomeEvent` remain first-class domain objects with their activation condition preserved.
+
+- Config/domain compiler: preserve event-gated cashflows, validate referenced events, and do not invent dates for planned/undated events.
+- Main projection engine: applies only cashflows whose activation conditions are satisfied in the main branch. Planned/undated events do not satisfy `starts_after`.
+- Scenario/pro-forma evaluators: may evaluate alternate contexts where selected events are assumed active, without mutating event status, event month, balances, or the main projection timeline.
+- Balances: only the main projection branch mutates balances; scenario/pro-forma calculations produce derived values only.
 
 ## Design Principles
 
