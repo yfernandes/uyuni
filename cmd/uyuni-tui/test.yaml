@@ -4,8 +4,8 @@ general:
     base_currency: ""
     start_month: ""
 accounts:
-    acc1:
-        label: Acc 1
+    acc2:
+        label: Acc 2
         type: ""
         start_balance: 0
 events: {}
